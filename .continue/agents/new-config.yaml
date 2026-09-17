@@ -1,0 +1,17 @@
+models:
+  - title: "Llama 3 8B (Agent)"
+    provider: "ollama"
+    model: "llama3:latest"
+
+tabAutocompleteModel:
+  title: "Qwen 2.5 Coder 1.5B"
+  provider: "ollama"
+  model: "qwen2.5-coder:1.5b"
+
+contextProviders:
+  - name: "codebase"   
+    params: {}
+  - name: "folder"
+    params: {}
+  - name: "openFiles"
+    params: {}

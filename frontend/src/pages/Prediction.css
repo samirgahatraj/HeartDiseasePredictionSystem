@@ -1,0 +1,226 @@
+/* Prediction.css - Clean Medical Form & Single Unified Report */
+
+.prediction-page {
+  min-height: 100vh;
+  background-color: #f8fafc;
+  padding-bottom: 60px;
+}
+
+.prediction-container {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 32px 20px;
+}
+
+/* Page Header */
+.prediction-header {
+  margin-bottom: 24px;
+}
+
+.prediction-title {
+  font-size: 24px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 6px 0;
+}
+
+.prediction-subtitle {
+  font-size: 14px;
+  color: #64748b;
+  margin: 0;
+}
+
+/* Main Form Card */
+.prediction-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 32px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+/* Form Section Header */
+.form-section-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0369a1;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding-bottom: 8px;
+  margin: 24px 0 16px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.form-section-title:first-of-type {
+  margin-top: 0;
+}
+
+/* Quick Fill Text Links */
+.sample-data-links {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.sample-link-btn {
+  background: none;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #0284c7;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sample-link-btn:hover {
+  background-color: #f0f9ff;
+  border-color: #0284c7;
+}
+
+/* Unified Medical Report Section */
+.medical-report-box {
+  margin-top: 32px;
+  background-color: #ffffff;
+  border: 2px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 28px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+}
+
+.report-header {
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report-main-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.report-ref {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.report-sub-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 0 0 12px 0;
+}
+
+/* Model Results Row */
+.report-models-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 22px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.report-model-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.report-model-label {
+  font-size: 12.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.report-model-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+/* Final Assessment Banner in Report */
+.report-final-banner {
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  border: 1px solid transparent;
+}
+
+.report-final-high {
+  background-color: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.report-final-low {
+  background-color: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+
+.report-final-label {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  margin-bottom: 4px;
+}
+
+.report-final-status {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  margin: 0 0 6px 0;
+}
+
+.report-final-advice {
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.45;
+}
+
+/* Confidence Row */
+.report-confidence-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 14px;
+  border-top: 1px solid #f1f5f9;
+  font-size: 13.5px;
+  color: #475569;
+}
+
+.report-confidence-val {
+  font-weight: 700;
+  color: #0f172a;
+  background-color: #f1f5f9;
+  padding: 3px 10px;
+  border-radius: 6px;
+}
+
+@media (max-width: 640px) {
+  .prediction-card {
+    padding: 20px 16px;
+  }
+  .report-models-row {
+    grid-template-columns: 1fr;
+  }
+}

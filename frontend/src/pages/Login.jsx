@@ -1,192 +1,285 @@
 import { useState } from "react";
 import axios from "axios";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
+import "./Login.css";
 
+function Login() {
+  const navigate = useNavigate();
 
-function Login(){
+  const [role, setRole] = useState("patient"); // "patient", "doctor", or "admin"
+  const [form, setForm] = useState({
+    email: "",
+    password: ""
+  });
 
-const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
+  const handleChange = (e) => {
+    setForm({
+      ...form,
+      [e.target.name]: e.target.value
+    });
+    if (errorMessage) setErrorMessage("");
+  };
 
-const [form,setForm] = useState({
+  const handleQuickFill = () => {
+    if (role === "doctor") {
+      setForm({
+        email: "dr.samir@cardio.org",
+        password: "doctorPassword123"
+      });
+    } else if (role === "admin") {
+      setForm({
+        email: "admin@cardio.org",
+        password: "adminPassword123"
+      });
+    } else {
+      setForm({
+        email: "samir@gmail.com",
+        password: "12345"
+      });
+    }
+    setErrorMessage("");
+  };
 
-email:"",
-password:""
+  const loginUser = async (e) => {
+    if (e) e.preventDefault();
 
-});
+    if (!form.email || !form.password) {
+      setErrorMessage("Please enter both email/ID and password.");
+      return;
+    }
 
+    setLoading(true);
+    setErrorMessage("");
 
+    try {
+      if (role === "doctor") {
+        const response = await axios.post("http://127.0.0.1:5000/api/doctor/login", {
+          email: form.email,
+          password: form.password
+        });
 
-const handleChange=(e)=>{
+        const data = response.data;
+        localStorage.setItem("token", data.token);
+        localStorage.setItem("user_id", data.id || data.user_id);
+        localStorage.setItem("id", data.id || data.user_id);
+        localStorage.setItem("doctor_id", data.doctor_id);
+        localStorage.setItem("name", data.name);
+        localStorage.setItem("email", data.email);
+        localStorage.setItem("specialization", data.specialization);
+        localStorage.setItem("clinic_hospital", data.clinic_hospital || "");
+        localStorage.setItem("role", "doctor");
 
-setForm({
+        navigate("/doctor/dashboard");
+      } else if (role === "admin") {
+        const response = await axios.post("http://127.0.0.1:5000/login", {
+          email: form.email,
+          password: form.password,
+          role: "admin"
+        });
 
-...form,
+        const data = response.data;
+        localStorage.setItem("token", data.token);
+        localStorage.setItem("user_id", data.user_id);
+        localStorage.setItem("name", data.name);
+        localStorage.setItem("email", data.email);
+        localStorage.setItem("role", "admin");
 
-[e.target.name]:e.target.value
+        navigate("/admin/dashboard");
+      } else {
+        const response = await axios.post("http://127.0.0.1:5000/login", {
+          email: form.email,
+          password: form.password,
+          role: "patient"
+        });
 
-});
+        const data = response.data;
+        localStorage.setItem("token", data.token);
+        localStorage.setItem("user_id", data.user_id);
+        localStorage.setItem("name", data.name);
+        localStorage.setItem("email", data.email);
+        localStorage.setItem("role", data.role || "patient");
 
-};
+        if (data.role === "admin") {
+          navigate("/admin/dashboard");
+        } else if (data.role === "doctor") {
+          navigate("/doctor/dashboard");
+        } else {
+          navigate("/dashboard");
+        }
+      }
+    } catch (error) {
+      console.error("Login failed:", error);
+      const msg =
+        error.response?.data?.message ||
+        error.response?.data?.error ||
+        "Invalid credentials. Please check your details and try again.";
+      setErrorMessage(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  return (
+    <div className="login-page-wrapper">
+      <div className="login-card-container">
+        {/* Header */}
+        <div className="login-header">
+          <div className="login-brand-icon">
+            ❤️
+          </div>
+          <h1 className="login-title">Heart Disease Prediction System</h1>
+          <p className="login-subtitle">
+            Clinical Decision Support & Risk Assessment
+          </p>
+        </div>
 
+        {/* Role Selector Tabs */}
+        <div className="role-toggle-container">
+          <button
+            type="button"
+            className={`role-toggle-btn ${role === "patient" ? "active" : ""}`}
+            onClick={() => {
+              setRole("patient");
+              setErrorMessage("");
+            }}
+          >
+            Patient
+          </button>
+          <button
+            type="button"
+            className={`role-toggle-btn ${role === "doctor" ? "active" : ""}`}
+            onClick={() => {
+              setRole("doctor");
+              setErrorMessage("");
+            }}
+          >
+            Doctor
+          </button>
+          <button
+            type="button"
+            className={`role-toggle-btn ${role === "admin" ? "active" : ""}`}
+            onClick={() => {
+              setRole("admin");
+              setErrorMessage("");
+            }}
+          >
+            Admin
+          </button>
+        </div>
 
-const loginUser=async()=>{
+        {errorMessage && (
+          <div className="alert alert-danger py-2 px-3 small mb-3 rounded-2" role="alert">
+            {errorMessage}
+          </div>
+        )}
 
+        <form onSubmit={loginUser}>
+          {/* Email / Doctor ID */}
+          <div className="login-form-group">
+            <label className="login-label">
+              {role === "doctor"
+                ? "Doctor ID or Email"
+                : role === "admin"
+                ? "Administrator Email"
+                : "Email Address"}
+            </label>
+            <input
+              className="login-input"
+              name="email"
+              type="text"
+              placeholder={
+                role === "doctor"
+                  ? "DOC-2026-01 or email@clinic.org"
+                  : role === "admin"
+                  ? "admin@cardio.org"
+                  : "name@example.com"
+              }
+              value={form.email}
+              onChange={handleChange}
+              required
+              autoComplete="username"
+            />
+          </div>
 
-try{
+          {/* Password */}
+          <div className="login-form-group">
+            <label className="login-label">Password</label>
+            <input
+              className="login-input"
+              name="password"
+              type="password"
+              placeholder="Enter your password"
+              value={form.password}
+              onChange={handleChange}
+              required
+              autoComplete="current-password"
+            />
+          </div>
 
+          <button
+            type="submit"
+            className="btn-login-submit"
+            disabled={loading}
+          >
+            {loading
+              ? "Authenticating..."
+              : role === "doctor"
+              ? "Sign In to Clinic Console"
+              : role === "admin"
+              ? "Sign In to Admin Console"
+              : "Sign In to Dashboard"}
+          </button>
+        </form>
 
-const response = await axios.post(
+        {/* Quick Demo Fill Box */}
+        <div className="demo-credentials-box">
+          <div>
+            <span>Demo: </span>
+            <strong>
+              {role === "doctor"
+                ? "dr.samir@cardio.org"
+                : role === "admin"
+                ? "admin@cardio.org"
+                : "samir@gmail.com"}
+            </strong>
+          </div>
+          <button
+            type="button"
+            className="btn-quick-fill"
+            onClick={handleQuickFill}
+          >
+            Autofill
+          </button>
+        </div>
 
-"http://127.0.0.1:5000/login",
-
-form
-
-);
-
-
-
-alert(response.data.message);
-
-
-
-localStorage.setItem(
-"user_id",
-response.data.user_id
-);
-
-
-
-localStorage.setItem(
-"name",
-response.data.name
-);
-
-
-
-navigate("/dashboard");
-
-
-
+        {/* Register Links */}
+        <div className="text-center mt-3 pt-3 border-top">
+          {role === "doctor" ? (
+            <span className="text-muted small">
+              New clinician?{" "}
+              <Link to="/doctor/register" className="fw-semibold">
+                Register Doctor Profile
+              </Link>
+            </span>
+          ) : role === "admin" ? (
+            <span className="text-muted small">
+              Clinic Administration Portal &bull; Protected Access
+            </span>
+          ) : (
+            <span className="text-muted small">
+              Don't have an account?{" "}
+              <Link to="/register" className="fw-semibold">
+                Register as Patient
+              </Link>
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
-
-catch(error){
-
-alert("Invalid email or password");
-
-}
-
-
-
-};
-
-
-
-return(
-
-<div className="container mt-5">
-
-
-<div className="row justify-content-center">
-
-
-<div className="col-md-5">
-
-
-<div className="card shadow p-4">
-
-
-<h2 className="text-center mb-4">
-
-❤️ Heart Disease AI
-
-</h2>
-
-
-<h4 className="text-center">
-
-Login
-
-</h4>
-
-
-
-<input
-
-className="form-control mb-3"
-
-name="email"
-
-placeholder="Email"
-
-onChange={handleChange}
-
-/>
-
-
-
-<input
-
-className="form-control mb-3"
-
-type="password"
-
-name="password"
-
-placeholder="Password"
-
-onChange={handleChange}
-
-/>
-
-
-
-
-<button
-
-className="btn btn-primary w-100"
-
-onClick={loginUser}
-
->
-
-Login
-
-</button>
-
-
-
-<button
-
-className="btn btn-link w-100 mt-2"
-
-onClick={()=>navigate("/register")}
-
->
-
-Create New Account
-
-</button>
-
-
-
-</div>
-
-
-</div>
-
-
-</div>
-
-
-</div>
-
-
-);
-
-
-}
-
 
 export default Login;
