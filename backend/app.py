@@ -1,260 +1,307 @@
-import logging
-from flask import Flask, request, jsonify
-from flask_cors import CORS
+"""Flask application factory and core prediction / history REST API."""
 
-from auth import auth
-from doctor import doctor_bp
-from admin import admin_bp
-from feedback import feedback
-from database import get_connection
-from security import require_auth
+import json
+import logging
+import os
+from pathlib import Path
 
 import joblib
 import pandas as pd
+from flask import Flask, jsonify, request
+from flask_cors import CORS
+
+from admin import admin_bp, seed_default_admin
+from auth import auth
+from config import BASE_DIR, get_auth_secret, get_cors_origins, get_db_config
+from database import ensure_schema_migrations, get_db_cursor
+from doctor import doctor_bp
+from feedback import feedback
+from limiter import limiter
+from security import is_patient_assigned_to_doctor, require_auth, require_role
+from validation import (
+    ValidationError,
+    parse_json_body,
+    validate_positive_int,
+    validate_prediction_features,
+)
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
 
-app = Flask(__name__)
-CORS(app)
-
-# Register blueprints
-app.register_blueprint(auth)
-app.register_blueprint(feedback)
-app.register_blueprint(doctor_bp)
-app.register_blueprint(admin_bp)
-
-# Load ML models (KNN, SVM, and Scaler)
-knn_model = joblib.load("knn_model.pkl")
-svm_model = joblib.load("svm_model.pkl")
-scaler = joblib.load("scaler.pkl")
+ARTIFACTS_DIR = BASE_DIR / "ml_model" / "artifacts"
+KNN_PIPELINE_PATH = ARTIFACTS_DIR / "knn_pipeline.joblib"
+SVM_PIPELINE_PATH = ARTIFACTS_DIR / "svm_pipeline.joblib"
+METRICS_PATH = ARTIFACTS_DIR / "evaluation_metrics.json"
 
 
-# ==========================================
-# 1. HEART DISEASE PREDICTION API
-# ==========================================
-@app.route("/predict", methods=["POST"])
-def predict():
-    try:
-        data = request.json or {}
+def _load_ml_artifacts() -> tuple:
+    """Load the single canonical calibrated KNN and SVM pipelines and metrics."""
+    if not KNN_PIPELINE_PATH.exists() or not SVM_PIPELINE_PATH.exists():
+        raise RuntimeError(
+            f"ML pipeline artifacts not found in {ARTIFACTS_DIR}. "
+            "Run `python ml_model/train.py` first."
+        )
+    knn_pipe = joblib.load(KNN_PIPELINE_PATH)
+    svm_pipe = joblib.load(SVM_PIPELINE_PATH)
 
-        def safe_float(key, default=0.0):
-            val = data.get(key)
-            if val is None or val == "":
-                return float(default)
-            try:
-                return float(val)
-            except (ValueError, TypeError):
-                return float(default)
+    metrics = {}
+    if METRICS_PATH.exists():
+        with open(METRICS_PATH, "r", encoding="utf-8") as fh:
+            metrics = json.load(fh)
+    return knn_pipe, svm_pipe, metrics
 
-        def safe_int(key, default=0):
-            val = data.get(key)
-            if val is None or val == "":
-                return int(default)
-            try:
-                return int(float(val))
-            except (ValueError, TypeError):
-                return int(default)
 
-        v_age = safe_float("age", 50.0)
-        v_sex = safe_int("sex", 1)
-        v_cp = safe_int("cp", 0)
-        v_trestbps = safe_float("trestbps", 120.0)
-        v_chol = safe_float("chol", 200.0)
-        v_fbs = safe_int("fbs", 0)
-        v_restecg = safe_int("restecg", 0)
-        v_thalach = safe_float("thalach", 150.0)
-        v_exang = safe_int("exang", 0)
-        v_oldpeak = safe_float("oldpeak", 0.0)
-        v_slope = safe_int("slope", 1)
-        v_ca = safe_int("ca", 0)
-        v_thal = safe_int("thal", 1)
+def create_app(run_db_init: bool = True) -> Flask:
+    """Create and configure the Flask application instance."""
+    # Fail fast on startup if required secrets or DB config are missing
+    get_auth_secret()
+    get_db_config()
 
-        patient = pd.DataFrame([{
-            "age": v_age,
-            "sex": v_sex,
-            "cp": v_cp,
-            "trestbps": v_trestbps,
-            "chol": v_chol,
-            "fbs": v_fbs,
-            "restecg": v_restecg,
-            "thalach": v_thalach,
-            "exang": v_exang,
-            "oldpeak": v_oldpeak,
-            "slope": v_slope,
-            "ca": v_ca,
-            "thal": v_thal
-        }])
+    flask_app = Flask(__name__)
+    flask_app.config["RATELIMIT_ENABLED"] = (
+        os.environ.get("RATELIMIT_ENABLED", "true").strip().lower() != "false"
+    )
 
-        patient_scaled = scaler.transform(patient)
+    CORS(
+        flask_app,
+        resources={r"/*": {"origins": get_cors_origins()}},
+        supports_credentials=False,
+    )
+    limiter.init_app(flask_app)
 
-        # In this dataset: 0 = High Risk (Heart Disease presence), 1 = Low Risk (No Heart Disease presence)
-        knn_raw = knn_model.predict(patient_scaled)[0]
-        svm_raw = svm_model.predict(patient_scaled)[0]
+    if run_db_init:
+        ensure_schema_migrations()
+        seed_default_admin()
 
-        knn_result = "Heart Disease" if knn_raw == 0 else "No Heart Disease"
-        svm_result = "Heart Disease" if svm_raw == 0 else "No Heart Disease"
+    knn_pipeline, svm_pipeline, eval_metrics = _load_ml_artifacts()
+    flask_app.extensions["knn_pipeline"] = knn_pipeline
+    flask_app.extensions["svm_pipeline"] = svm_pipeline
+    flask_app.extensions["eval_metrics"] = eval_metrics
 
-        # Final consensus: if either model identifies high risk, prioritize patient safety
-        if knn_raw == 0 or svm_raw == 0:
-            final_result = "High Risk"
-        else:
-            final_result = "Low Risk"
+    # Register blueprints
+    flask_app.register_blueprint(auth)
+    flask_app.register_blueprint(feedback)
+    flask_app.register_blueprint(doctor_bp)
+    flask_app.register_blueprint(admin_bp)
 
-        # Calculate prediction confidence score
+    @flask_app.route("/health", methods=["GET"])
+    def health():
+        return jsonify({"status": "ok"}), 200
+
+    @flask_app.route("/api/model-metrics", methods=["GET"])
+    @require_auth
+    def model_metrics():
+        """Return evaluated nested 10-fold CV metrics for transparency."""
+        return jsonify(flask_app.extensions["eval_metrics"]), 200
+
+    @flask_app.route("/predict", methods=["POST"])
+    @require_role("patient", "doctor")
+    def predict():
+        """Validate 13 clinical features, run calibrated KNN+SVM pipelines, and save record."""
         try:
-            knn_probs = knn_model.predict_proba(patient_scaled)[0]
-            max_prob = float(max(knn_probs))
-            if knn_raw == svm_raw:
-                conf_val = int(round(max_prob * 90))
-                conf_val = min(96, max(85, conf_val))
+            data = parse_json_body()
+            auth_user = request.user
+            role = auth_user.get("role")
+            auth_uid = int(auth_user["user_id"])
+
+            # Determine owning patient_id strictly from verified auth context
+            if role == "patient":
+                if "user_id" in data and data.get("user_id") not in (None, ""):
+                    supplied_uid = validate_positive_int(data.get("user_id"), "user_id")
+                    if supplied_uid != auth_uid:
+                        return jsonify({
+                            "error": "Forbidden",
+                            "message": "Cannot record prediction history for another patient.",
+                        }), 403
+                patient_id = auth_uid
             else:
-                conf_val = int(round(max_prob * 75))
-                conf_val = min(80, max(65, conf_val))
-            confidence_str = f"{conf_val}%"
-        except Exception:
-            confidence_str = "90%"
+                # Doctor screening an assigned patient must specify patient_id
+                if "user_id" in data and data.get("user_id") not in (None, "") and "patient_id" not in data:
+                    candidate_pid = validate_positive_int(data.get("user_id"), "user_id")
+                else:
+                    candidate_pid = validate_positive_int(data.get("patient_id"), "patient_id")
 
-        # Save prediction history into database using parameterized query
-        raw_user_id = data.get("user_id")
-        saved_to_db = False
-        if raw_user_id:
-            try:
-                user_id = int(raw_user_id)
-                db = get_connection()
-                cursor = db.cursor()
+                with get_db_cursor(dictionary=True) as cursor:
+                    cursor.execute(
+                        "SELECT id, COALESCE(role, 'patient') AS role FROM users WHERE id = %s",
+                        (candidate_pid,),
+                    )
+                    pat_row = cursor.fetchone()
+                    if not pat_row or pat_row["role"] != "patient":
+                        return jsonify({"error": "Patient not found"}), 404
 
-                sql = """
-                INSERT INTO predictions
-                (
-                    user_id, age, sex, cp, trestbps, chol, fbs, restecg,
-                    thalach, exang, oldpeak, slope, ca, thal,
-                    knn_prediction, svm_prediction, prediction, confidence
-                )
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                """
+                if not is_patient_assigned_to_doctor(auth_uid, candidate_pid):
+                    return jsonify({
+                        "error": "Forbidden",
+                        "message": "Access forbidden: patient is not assigned to your care.",
+                    }), 403
+                patient_id = candidate_pid
 
+            features = validate_prediction_features(data)
+            patient_df = pd.DataFrame([features])
+
+            knn_pipe = flask_app.extensions["knn_pipeline"]
+            svm_pipe = flask_app.extensions["svm_pipeline"]
+
+            # Label coding in heart.csv: 0 = Heart Disease, 1 = No Heart Disease
+            knn_raw = int(knn_pipe.predict(patient_df)[0])
+            svm_raw = int(svm_pipe.predict(patient_df)[0])
+
+            knn_disease_idx = list(knn_pipe.classes_).index(0)
+            svm_disease_idx = list(svm_pipe.classes_).index(0)
+
+            knn_disease_prob = round(float(knn_pipe.predict_proba(patient_df)[0][knn_disease_idx]), 4)
+            svm_disease_prob = round(float(svm_pipe.predict_proba(patient_df)[0][svm_disease_idx]), 4)
+            consensus_disease_prob = round(0.5 * (knn_disease_prob + svm_disease_prob), 4)
+
+            knn_result = "Heart Disease" if knn_raw == 0 else "No Heart Disease"
+            svm_result = "Heart Disease" if svm_raw == 0 else "No Heart Disease"
+            final_result = "High Risk" if (knn_raw == 0 or svm_raw == 0) else "Low Risk"
+
+            # Unclamped calibrated confidence aligned with the consensus prediction
+            outcome_prob = (
+                consensus_disease_prob
+                if final_result == "High Risk"
+                else (1.0 - consensus_disease_prob)
+            )
+            confidence_str = f"{round(outcome_prob * 100, 1)}%"
+
+            with get_db_cursor(commit=True) as cursor:
                 cursor.execute(
-                    sql,
+                    """
+                    INSERT INTO predictions
                     (
-                        user_id,
-                        int(v_age),
-                        v_sex,
-                        v_cp,
-                        int(v_trestbps),
-                        int(v_chol),
-                        v_fbs,
-                        v_restecg,
-                        int(v_thalach),
-                        v_exang,
-                        float(v_oldpeak),
-                        v_slope,
-                        v_ca,
-                        v_thal,
+                        user_id, age, sex, cp, trestbps, chol, fbs, restecg,
+                        thalach, exang, oldpeak, slope, ca, thal,
+                        knn_prediction, svm_prediction, prediction,
+                        knn_probability, svm_probability, consensus_probability, confidence
+                    )
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    """,
+                    (
+                        patient_id,
+                        int(round(features["age"])),
+                        features["sex"],
+                        features["cp"],
+                        int(round(features["trestbps"])),
+                        int(round(features["chol"])),
+                        features["fbs"],
+                        features["restecg"],
+                        int(round(features["thalach"])),
+                        features["exang"],
+                        float(features["oldpeak"]),
+                        features["slope"],
+                        features["ca"],
+                        features["thal"],
                         knn_result,
                         svm_result,
                         final_result,
-                        confidence_str
-                    )
+                        knn_disease_prob,
+                        svm_disease_prob,
+                        consensus_disease_prob,
+                        confidence_str,
+                    ),
                 )
+                pred_id = cursor.lastrowid
 
-                db.commit()
-                cursor.close()
-                db.close()
-                saved_to_db = True
-            except Exception as db_err:
-                logger.warning(f"Could not record prediction to DB for user {raw_user_id}: {db_err}")
-
-        return jsonify({
-            "knn_prediction": knn_result,
-            "svm_prediction": svm_result,
-            "final_prediction": final_result,
-            "prediction": final_result,
-            "confidence": confidence_str,
-            "message": "Prediction calculated successfully",
-            "saved": saved_to_db
-        }), 200
-
-    except Exception as e:
-        logger.error(f"Error during prediction: {e}", exc_info=True)
-        return jsonify({
-            "error": "Failed to calculate prediction. Please check biomarker inputs."
-        }), 400
-
-
-# ==========================================
-# 2. PREDICTION HISTORY API (AUTHENTICATED & RBAC)
-# ==========================================
-@app.route("/history/<int:user_id>", methods=["GET"])
-@require_auth
-def history(user_id):
-    try:
-        auth_user = request.user
-        # Patient can only view their own history; doctors and admins can view any patient's
-        if auth_user.get("role") == "patient" and auth_user.get("user_id") != user_id:
             return jsonify({
-                "error": "Unauthorized access",
-                "message": "Access forbidden: cannot view another patient's medical records"
-            }), 403
+                "id": pred_id,
+                "user_id": patient_id,
+                "knn_prediction": knn_result,
+                "svm_prediction": svm_result,
+                "final_prediction": final_result,
+                "prediction": final_result,
+                "knn_probability": knn_disease_prob,
+                "svm_probability": svm_disease_prob,
+                "consensus_probability": consensus_disease_prob,
+                "confidence": confidence_str,
+                "disclaimer": "Screening aid only, not a medical diagnosis.",
+                "message": "Prediction calculated successfully",
+                "saved": True,
+            }), 200
 
-        db = get_connection()
-        cursor = db.cursor(dictionary=True)
+        except ValidationError as exc:
+            return jsonify({"error": exc.message, "details": exc.details}), 400
+        except Exception as exc:
+            logger.error("Error during prediction: %s", exc, exc_info=True)
+            return jsonify({"error": "Something went wrong. Please try again later."}), 500
 
-        sql = """
-        SELECT 
-            id,
-            age,
-            sex,
-            cp,
-            trestbps,
-            chol,
-            thalach,
-            knn_prediction,
-            svm_prediction,
-            prediction,
-            confidence,
-            created_at
-        FROM predictions
-        WHERE user_id = %s
-        ORDER BY created_at DESC
-        """
+    @flask_app.route("/history/<int:user_id>", methods=["GET"])
+    @require_auth
+    def history(user_id: int):
+        """Return prediction history with patient ownership and doctor assignment checks."""
+        try:
+            auth_user = request.user
+            role = auth_user.get("role")
+            auth_uid = auth_user.get("user_id")
 
-        cursor.execute(sql, (user_id,))
-        records = cursor.fetchall()
+            if role == "patient" and auth_uid != user_id:
+                return jsonify({
+                    "error": "Forbidden",
+                    "message": "Access forbidden: cannot view another patient's medical records.",
+                }), 403
 
-        cursor.close()
-        db.close()
+            if role == "doctor" and not is_patient_assigned_to_doctor(auth_uid, user_id):
+                return jsonify({
+                    "error": "Forbidden",
+                    "message": "Access forbidden: patient is not assigned to your care.",
+                }), 403
 
-        return jsonify(records), 200
+            with get_db_cursor(dictionary=True) as cursor:
+                cursor.execute(
+                    """
+                    SELECT
+                        id, age, sex, cp, trestbps, chol, thalach,
+                        knn_prediction, svm_prediction, prediction,
+                        knn_probability, svm_probability, consensus_probability,
+                        confidence, created_at
+                    FROM predictions
+                    WHERE user_id = %s
+                    ORDER BY created_at DESC
+                    """,
+                    (user_id,),
+                )
+                records = cursor.fetchall()
 
-    except Exception as e:
-        logger.error(f"Error fetching history for user {user_id}: {e}", exc_info=True)
+            return jsonify(records), 200
+
+        except Exception as exc:
+            logger.error("Error fetching history for user %s: %s", user_id, exc, exc_info=True)
+            return jsonify({"error": "Something went wrong. Please try again later."}), 500
+
+    @flask_app.errorhandler(400)
+    def bad_request(e):
+        return jsonify({"error": "Bad request"}), 400
+
+    @flask_app.errorhandler(404)
+    def not_found(e):
+        return jsonify({"error": "Resource not found"}), 404
+
+    @flask_app.errorhandler(405)
+    def method_not_allowed(e):
+        return jsonify({"error": "Method not allowed"}), 405
+
+    @flask_app.errorhandler(429)
+    def ratelimit_exceeded(e):
         return jsonify({
-            "error": "Something went wrong. Please try again later."
-        }), 500
+            "error": "Too many requests",
+            "message": "Too many login attempts. Please wait a minute and try again.",
+        }), 429
 
+    @flask_app.errorhandler(500)
+    def server_error(e):
+        logger.error("Internal server error: %s", e, exc_info=True)
+        return jsonify({"error": "Something went wrong. Please try again later."}), 500
 
-# ==========================================
-# 3. GLOBAL ERROR HANDLERS (SANITIZED)
-# ==========================================
-@app.errorhandler(404)
-def not_found(e):
-    return jsonify({"error": "Resource not found"}), 404
-
-
-@app.errorhandler(405)
-def method_not_allowed(e):
-    return jsonify({"error": "Method not allowed"}), 405
-
-
-@app.errorhandler(500)
-def server_error(e):
-    logger.error(f"Internal server error: {e}", exc_info=True)
-    return jsonify({"error": "Something went wrong. Please try again later."}), 500
+    return flask_app
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app = create_app()
+    debug_mode = os.environ.get("FLASK_DEBUG", "false").strip().lower() == "true"
+    host = os.environ.get("FLASK_HOST", "127.0.0.1").strip()
+    port = int(os.environ.get("FLASK_PORT", "5000").strip())
+    app.run(host=host, port=port, debug=debug_mode)

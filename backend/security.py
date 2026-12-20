@@ -1,87 +1,71 @@
-import hmac
-import hashlib
-import base64
-import json
+"""JWT authentication, Role-Based Access Control (RBAC), and ownership guards."""
+
+import logging
 import time
-import os
-import re
 from functools import wraps
+import jwt
 from flask import request, jsonify
+from config import get_auth_secret
+from database import get_db_cursor
+from validation import validate_email, validate_password, sanitize_str  # re-exported for callers
 
-# Secret key for HMAC signing (can be overridden via environment variable)
-SECURITY_SECRET = os.environ.get(
-    "AUTH_SECRET_KEY",
-    "cardio-secure-hmac-sha256-key-heart-disease-prediction-system-2026"
-).encode("utf-8")
+logger = logging.getLogger(__name__)
 
+JWT_ALGORITHM = "HS256"
 TOKEN_EXPIRATION_SECONDS = 86400 * 3  # 3 days validity
+ALLOWED_ROLES = {"patient", "doctor", "admin"}
 
 
-def _b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).decode("utf-8").rstrip("=")
+def generate_auth_token(user_id: int, role: str, email: str, name: str = "") -> str:
+    """Generate a signed PyJWT HS256 bearer token with explicit role and subject."""
+    clean_role = str(role).lower().strip()
+    if clean_role not in ALLOWED_ROLES:
+        raise ValueError(f"Unsupported role for token generation: {role}")
 
-
-def _b64url_decode(s: str) -> bytes:
-    padding = 4 - (len(s) % 4)
-    if padding != 4:
-        s += "=" * padding
-    return base64.urlsafe_b64decode(s.encode("utf-8"))
-
-
-def generate_auth_token(user_id, role, email, name=""):
-    """
-    Generates a cryptographically signed HMAC-SHA256 bearer token.
-    Contains user_id, role, email, name, and expiration time.
-    """
+    now = int(time.time())
+    uid = int(user_id)
     payload = {
-        "user_id": int(user_id),
-        "role": str(role).lower().strip(),
+        "sub": f"{clean_role}:{uid}",
+        "user_id": uid,
+        "role": clean_role,
         "email": str(email).lower().strip(),
         "name": str(name).strip(),
-        "exp": int(time.time()) + TOKEN_EXPIRATION_SECONDS
+        "iat": now,
+        "exp": now + TOKEN_EXPIRATION_SECONDS,
     }
-    payload_json = json.dumps(payload, separators=(',', ':'), sort_keys=True)
-    payload_b64 = _b64url_encode(payload_json.encode("utf-8"))
-
-    signature = hmac.new(SECURITY_SECRET, payload_b64.encode("utf-8"), hashlib.sha256).digest()
-    sig_b64 = _b64url_encode(signature)
-
-    return f"{payload_b64}.{sig_b64}"
+    secret = get_auth_secret()
+    return jwt.encode(payload, secret, algorithm=JWT_ALGORITHM)
 
 
-def verify_auth_token(token: str):
-    """
-    Verifies token signature and expiration.
-    Returns payload dictionary if valid, otherwise None.
-    """
+def verify_auth_token(token: str) -> dict | None:
+    """Verify PyJWT signature, expiration, and required claims."""
     if not token or not isinstance(token, str):
         return None
-
-    parts = token.strip().split(".")
-    if len(parts) != 2:
-        return None
-
-    payload_b64, sig_b64 = parts
     try:
-        expected_sig = hmac.new(SECURITY_SECRET, payload_b64.encode("utf-8"), hashlib.sha256).digest()
-        provided_sig = _b64url_decode(sig_b64)
-
-        if not hmac.compare_digest(expected_sig, provided_sig):
+        secret = get_auth_secret()
+        payload = jwt.decode(
+            token.strip(),
+            secret,
+            algorithms=[JWT_ALGORITHM],
+            options={"require": ["exp", "sub", "user_id", "role"]},
+        )
+        role = str(payload.get("role", "")).lower().strip()
+        if role not in ALLOWED_ROLES:
             return None
-
-        payload_bytes = _b64url_decode(payload_b64)
-        payload = json.loads(payload_bytes.decode("utf-8"))
-
-        if payload.get("exp", 0) < time.time():
-            return None  # Token expired
-
+        uid = payload.get("user_id")
+        if not isinstance(uid, int) or isinstance(uid, bool) or uid <= 0:
+            return None
+        if payload.get("sub") != f"{role}:{uid}":
+            return None
         return payload
+    except jwt.InvalidTokenError:
+        return None
     except Exception:
         return None
 
 
-def get_token_from_request():
-    """Extracts bearer token from Authorization header or X-Access-Token."""
+def get_token_from_request() -> str | None:
+    """Extract bearer token from Authorization header or X-Access-Token."""
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
         return auth_header[7:].strip()
@@ -92,34 +76,32 @@ def get_token_from_request():
 
 
 def require_auth(f):
-    """Decorator to enforce that incoming request has a valid signed token."""
+    """Decorator enforcing a valid authenticated JWT token."""
+
     @wraps(f)
     def decorated(*args, **kwargs):
         token = get_token_from_request()
         if not token:
             return jsonify({
                 "error": "Unauthorized access",
-                "message": "Authentication token is missing"
+                "message": "Authentication token is missing",
             }), 401
 
         payload = verify_auth_token(token)
         if not payload:
             return jsonify({
                 "error": "Unauthorized access",
-                "message": "Authentication token is invalid or expired"
+                "message": "Authentication token is invalid or expired",
             }), 401
 
         request.user = payload
         return f(*args, **kwargs)
+
     return decorated
 
 
 def require_role(*allowed_roles):
-    """
-    Decorator to enforce Role-Based Access Control (RBAC).
-    Accepts roles: 'patient', 'doctor', 'admin'.
-    Returns 401 if unauthenticated, 403 if role is not authorized.
-    """
+    """Decorator enforcing both authentication and Role-Based Access Control."""
     roles_lower = [r.lower().strip() for r in allowed_roles]
 
     def decorator(f):
@@ -129,60 +111,41 @@ def require_role(*allowed_roles):
             if not token:
                 return jsonify({
                     "error": "Unauthorized access",
-                    "message": "Authentication token is missing"
+                    "message": "Authentication token is missing",
                 }), 401
 
             payload = verify_auth_token(token)
             if not payload:
                 return jsonify({
                     "error": "Unauthorized access",
-                    "message": "Authentication token is invalid or expired"
+                    "message": "Authentication token is invalid or expired",
                 }), 401
 
             user_role = str(payload.get("role", "")).lower().strip()
             if user_role not in roles_lower:
                 return jsonify({
-                    "error": "Unauthorized access",
-                    "message": f"Access forbidden: requires role in {roles_lower}"
+                    "error": "Forbidden",
+                    "message": f"Access forbidden: requires role in {roles_lower}",
                 }), 403
 
             request.user = payload
             return f(*args, **kwargs)
+
         return decorated
+
     return decorator
 
 
-# ==========================================
-# INPUT VALIDATION UTILITIES
-# ==========================================
-
-EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
-
-
-def validate_email(email: str) -> bool:
-    """Validates email format and bounds."""
-    if not email or not isinstance(email, str):
-        return False
-    clean = email.strip()
-    if len(clean) > 120 or len(clean) < 3:
-        return False
-    return bool(EMAIL_REGEX.match(clean))
-
-
-def validate_password(password: str, min_length: int = 6) -> tuple[bool, str]:
-    """Validates password length and format."""
-    if not password or not isinstance(password, str):
-        return False, "Password is required"
-    if len(password) < min_length:
-        return False, f"Password must be at least {min_length} characters"
-    if len(password) > 128:
-        return False, "Password is too long (maximum 128 characters)"
-    return True, ""
-
-
-def sanitize_str(val: str, max_length: int = 255) -> str:
-    """Sanitizes user input string: strips whitespace and truncates safely."""
-    if val is None:
-        return ""
-    s = str(val).strip()
-    return s[:max_length]
+def is_patient_assigned_to_doctor(doctor_id: int, patient_id: int) -> bool:
+    """Verify whether a patient is assigned to the specified doctor."""
+    with get_db_cursor(dictionary=True) as cursor:
+        cursor.execute(
+            """
+            SELECT 1
+            FROM doctor_patient_assignments
+            WHERE doctor_id = %s AND patient_id = %s
+            LIMIT 1
+            """,
+            (int(doctor_id), int(patient_id)),
+        )
+        return cursor.fetchone() is not None

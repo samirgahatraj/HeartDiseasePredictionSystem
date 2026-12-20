@@ -1,108 +1,104 @@
+"""Patient feedback endpoints with strict role and ownership verification."""
+
 import logging
 from flask import Blueprint, request, jsonify
-from database import get_connection
-from security import require_auth, sanitize_str
+from database import get_db_cursor
+from security import (
+    is_patient_assigned_to_doctor,
+    require_auth,
+    require_role,
+)
+from validation import (
+    ValidationError,
+    parse_json_body,
+    validate_positive_int,
+    validate_rating,
+    validate_required_str,
+)
 
 logger = logging.getLogger(__name__)
 
 feedback = Blueprint("feedback", __name__)
 
 
-# ==========================================
-# 1. SUBMIT FEEDBACK (AUTHENTICATED)
-# ==========================================
 @feedback.route("/feedback", methods=["POST"])
-@require_auth
+@require_role("patient")
 def submit_feedback():
+    """Submit patient feedback strictly under the authenticated patient's identity."""
     try:
-        data = request.json or {}
+        data = parse_json_body()
+        auth_user_id = int(request.user["user_id"])
 
-        # Default to authenticated user's ID for security
-        auth_user_id = request.user.get("user_id")
-        user_id = data.get("user_id", auth_user_id)
-        try:
-            user_id = int(user_id)
-        except (ValueError, TypeError):
-            user_id = auth_user_id
+        # S7 / impersonation prevention: reject mismatched user_id if sent
+        if "user_id" in data and data.get("user_id") not in (None, ""):
+            supplied_uid = validate_positive_int(data.get("user_id"), "user_id")
+            if supplied_uid != auth_user_id:
+                return jsonify({
+                    "error": "Forbidden",
+                    "message": "Cannot submit feedback on behalf of another user.",
+                }), 403
 
-        # Patients cannot submit feedback impersonating other user IDs
-        if request.user.get("role") == "patient" and user_id != auth_user_id:
-            return jsonify({
-                "error": "Unauthorized access",
-                "message": "Cannot submit feedback on behalf of another user"
-            }), 403
+        message = validate_required_str(
+            data, "message", min_len=2, max_len=1000, label="Feedback message"
+        )
+        rating = validate_rating(data.get("rating"))
 
-        raw_message = data.get("message", "")
-        message = sanitize_str(raw_message, 1000)
-
-        try:
-            rating = int(data.get("rating", 5))
-            if rating < 1 or rating > 5:
-                rating = 5
-        except (ValueError, TypeError):
-            rating = 5
-
-        if not message:
-            return jsonify({"error": "Feedback message cannot be empty"}), 400
-
-        db = get_connection()
-        cursor = db.cursor()
-
-        sql = """
-        INSERT INTO feedback (user_id, message, rating)
-        VALUES (%s, %s, %s)
-        """
-        cursor.execute(sql, (user_id, message, rating))
-        db.commit()
-
-        cursor.close()
-        db.close()
+        with get_db_cursor(commit=True) as cursor:
+            cursor.execute(
+                """
+                INSERT INTO feedback (user_id, message, rating)
+                VALUES (%s, %s, %s)
+                """,
+                (auth_user_id, message, rating),
+            )
+            new_id = cursor.lastrowid
 
         return jsonify({
-            "message": "Feedback submitted successfully"
+            "message": "Feedback submitted successfully",
+            "id": new_id,
         }), 201
 
-    except Exception as e:
-        logger.error(f"Submit feedback error: {e}", exc_info=True)
-        return jsonify({
-            "error": "Something went wrong. Please try again later."
-        }), 500
+    except ValidationError as exc:
+        return jsonify({"error": exc.message, "details": exc.details}), 400
+    except Exception as exc:
+        logger.error("Submit feedback error: %s", exc, exc_info=True)
+        return jsonify({"error": "Something went wrong. Please try again later."}), 500
 
 
-# ==========================================
-# 2. GET USER FEEDBACK (AUTHENTICATED)
-# ==========================================
 @feedback.route("/feedback/<int:user_id>", methods=["GET"])
 @require_auth
-def get_user_feedback(user_id):
+def get_user_feedback(user_id: int):
+    """Fetch feedback history with strict patient/doctor/admin RBAC checks."""
     try:
         auth_user = request.user
-        # Patient can only view their own feedback; doctors/admins can inspect any
-        if auth_user.get("role") == "patient" and auth_user.get("user_id") != user_id:
+        role = auth_user.get("role")
+        auth_uid = auth_user.get("user_id")
+
+        if role == "patient" and auth_uid != user_id:
             return jsonify({
-                "error": "Unauthorized access",
-                "message": "Access forbidden: cannot view other patients' feedback"
+                "error": "Forbidden",
+                "message": "Access forbidden: cannot view other patients' feedback.",
             }), 403
 
-        db = get_connection()
-        cursor = db.cursor(dictionary=True)
+        if role == "doctor" and not is_patient_assigned_to_doctor(auth_uid, user_id):
+            return jsonify({
+                "error": "Forbidden",
+                "message": "Access forbidden: patient is not assigned to your care.",
+            }), 403
 
-        sql = """
-        SELECT id, user_id, message, rating, created_at
-        FROM feedback
-        WHERE user_id = %s
-        ORDER BY created_at DESC
-        """
-        cursor.execute(sql, (user_id,))
-        records = cursor.fetchall()
-
-        cursor.close()
-        db.close()
+        with get_db_cursor(dictionary=True) as cursor:
+            cursor.execute(
+                """
+                SELECT id, user_id, message, rating, created_at
+                FROM feedback
+                WHERE user_id = %s
+                ORDER BY created_at DESC
+                """,
+                (user_id,),
+            )
+            records = cursor.fetchall()
 
         return jsonify(records), 200
-
-    except Exception as e:
-        logger.error(f"Get feedback error: {e}", exc_info=True)
-        return jsonify({
-            "error": "Something went wrong. Please try again later."
-        }), 500
+    except Exception as exc:
+        logger.error("Get feedback error: %s", exc, exc_info=True)
+        return jsonify({"error": "Something went wrong. Please try again later."}), 500
