@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import apiClient from "../api/client";
 import Navbar from "../components/Navbar";
 import "./Doctor.css";
 
@@ -19,22 +19,34 @@ function DoctorDashboard() {
     low_risk_predictions: 0,
     recent_records: []
   });
+  const [modelMetrics, setModelMetrics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("overview");
 
   useEffect(() => {
-    const fetchStats = async () => {
+    let cancelled = false;
+
+    const fetchDashboard = async () => {
       try {
-        const res = await axios.get("http://127.0.0.1:5000/api/doctor/dashboard-stats");
-        setStats(res.data);
+        const [statsRes, metricsRes] = await Promise.all([
+          apiClient.get("/api/doctor/dashboard-stats"),
+          apiClient.get("/api/model-metrics").catch(() => ({ data: null }))
+        ]);
+        if (!cancelled) {
+          setStats(statsRes.data);
+          setModelMetrics(metricsRes?.data || null);
+        }
       } catch (err) {
         console.warn("Could not load doctor stats:", err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
-    fetchStats();
+    fetchDashboard();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const formatDate = (dateStr) => {
@@ -50,12 +62,16 @@ function DoctorDashboard() {
     }
   };
 
+  const formatMetric = (obj) => {
+    if (!obj || typeof obj.mean !== "number") return "—";
+    return `${(obj.mean * 100).toFixed(1)}% ± ${(obj.std * 100).toFixed(1)}%`;
+  };
+
   return (
     <div className="doctor-page-wrapper">
       <Navbar />
 
       <main className="doctor-container">
-        {/* Clinic Header */}
         <section className="doctor-hero-banner">
           <div>
             <div className="d-flex align-items-center gap-2 mb-2">
@@ -65,7 +81,7 @@ function DoctorDashboard() {
             </div>
             <h1 className="doctor-hero-title">Welcome, Dr. {doctorName.replace(/^dr\.?\s*/i, "")}</h1>
             <p className="doctor-hero-subtitle">
-              {specialization} · ID: <strong>{doctorId}</strong> · Dual ML Diagnostics
+              {specialization} · ID: <strong>{doctorId}</strong> · Scoped Assigned-Patient Care
             </p>
           </div>
 
@@ -75,22 +91,21 @@ function DoctorDashboard() {
               className="med-btn-outline"
               onClick={() => navigate("/doctor/patients")}
             >
-              Patient Directory
+              Assigned Patients
             </button>
             <button
               type="button"
               className="med-btn-primary"
-              onClick={() => navigate("/prediction")}
+              onClick={() => navigate("/doctor/reports")}
             >
-              + New Assessment
+              Clinical Reports
             </button>
           </div>
         </section>
 
-        {/* Quick Summary KPI Cards */}
         <section className="doctor-kpi-grid">
           <div className="doctor-kpi-card" style={{ borderLeft: "3px solid #0284c7" }}>
-            <p className="kpi-lbl">Total Patients</p>
+            <p className="kpi-lbl">Assigned Patients</p>
             <div className="kpi-val">{stats.total_patients}</div>
           </div>
 
@@ -100,7 +115,7 @@ function DoctorDashboard() {
           </div>
 
           <div className="doctor-kpi-card" style={{ borderLeft: "3px solid #dc2626" }}>
-            <p className="kpi-lbl">High-Risk Cases</p>
+            <p className="kpi-lbl">High-Risk Patients</p>
             <div className="kpi-val" style={{ color: "#dc2626" }}>{stats.high_risk_patients}</div>
           </div>
 
@@ -110,14 +125,13 @@ function DoctorDashboard() {
           </div>
         </section>
 
-        {/* Doctor Menu Navigation Tabs */}
         <nav className="doctor-nav-menu">
           <button
             type="button"
             className={`doctor-nav-tab ${activeTab === "overview" ? "active" : ""}`}
             onClick={() => setActiveTab("overview")}
           >
-            Overview & Monitoring
+            Overview &amp; Monitoring
           </button>
           <button
             type="button"
@@ -149,13 +163,14 @@ function DoctorDashboard() {
           </button>
         </nav>
 
-        {/* Tab 1: Overview & Recent Records */}
         {activeTab === "overview" && (
           <div className="doctor-card-panel">
             <div className="d-flex justify-content-between align-items-center mb-3">
               <div>
-                <h3 className="doctor-card-title">Recent Patient Records</h3>
-                <p className="text-muted small mb-0">Cross-validated cardiovascular predictions</p>
+                <h3 className="doctor-card-title">Recent Assigned Patient Records</h3>
+                <p className="text-muted small mb-0">
+                  Calibrated cardiovascular screening records for your assigned patients
+                </p>
               </div>
             </div>
 
@@ -165,7 +180,9 @@ function DoctorDashboard() {
                 <span>Loading patient data...</span>
               </div>
             ) : stats.recent_records.length === 0 ? (
-              <div className="text-center py-4 text-muted">No prediction records available.</div>
+              <div className="text-center py-4 text-muted">
+                No prediction records available for your assigned patients yet.
+              </div>
             ) : (
               <div className="table-responsive">
                 <table className="table table-hover align-middle mb-0" style={{ fontSize: "13.5px" }}>
@@ -184,8 +201,12 @@ function DoctorDashboard() {
                   <tbody>
                     {stats.recent_records.map((r) => {
                       const isHigh = (r.prediction || "").toLowerCase().includes("high");
-                      const isKnnHigh = (r.knn_prediction || "").toLowerCase().includes("heart disease") || (r.knn_prediction || "").toLowerCase().includes("high");
-                      const isSvmHigh = (r.svm_prediction || "").toLowerCase().includes("heart disease") || (r.svm_prediction || "").toLowerCase().includes("high");
+                      const isKnnHigh =
+                        (r.knn_prediction || "").toLowerCase().includes("heart disease") ||
+                        (r.knn_prediction || "").toLowerCase().includes("high");
+                      const isSvmHigh =
+                        (r.svm_prediction || "").toLowerCase().includes("heart disease") ||
+                        (r.svm_prediction || "").toLowerCase().includes("high");
 
                       return (
                         <tr key={r.id}>
@@ -235,39 +256,52 @@ function DoctorDashboard() {
           </div>
         )}
 
-        {/* Tab 2: Model Comparison (KNN vs SVM) */}
         {activeTab === "riskAnalysis" && (
           <div className="doctor-card-panel">
-            <h3 className="doctor-card-title mb-2">Machine Learning Diagnostic Architecture</h3>
+            <h3 className="doctor-card-title mb-2">Nested 10-Fold Cross-Validation Performance</h3>
             <p className="text-muted small mb-4">
-              Dual-model consensus evaluation utilizing K-Nearest Neighbors (KNN, k=5) and Support Vector Machines (Linear SVM).
+              Evaluated with leakage-free preprocessing (StandardScaler + OneHotEncoder inside ColumnTransformer) and Platt probability calibration on n={modelMetrics?.dataset_audit?.cleaned_rows || 302} cleaned records.
             </p>
 
-            <div className="row g-3 mb-4">
-              <div className="col-md-6">
-                <div className="p-3 border rounded-3 bg-light">
-                  <div className="d-flex align-items-center gap-2 mb-2">
-                    <span className="badge bg-primary">KNN Model</span>
-                    <strong>K-Nearest Neighbors Classifier</strong>
-                  </div>
-                  <p className="small text-muted mb-0">
-                    Evaluates local feature proximity (k=5 neighbors) across 13 clinical biomarkers.
-                  </p>
-                </div>
+            {modelMetrics?.cv_summary ? (
+              <div className="table-responsive mb-4">
+                <table className="table table-bordered table-sm small align-middle mb-0">
+                  <thead className="table-light">
+                    <tr>
+                      <th>Model</th>
+                      <th>Accuracy</th>
+                      <th>Recall (Sensitivity)</th>
+                      <th>Specificity</th>
+                      <th>F1-Score</th>
+                      <th>ROC-AUC</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      ["knn", "KNN (Calibrated)"],
+                      ["svm", "SVM (Calibrated)"],
+                      ["logistic_regression", "Logistic Regression (Baseline)"],
+                      ["consensus", "Dual-Model Safety Consensus"]
+                    ].map(([key, label]) => {
+                      const row = modelMetrics.cv_summary[key];
+                      if (!row) return null;
+                      return (
+                        <tr key={key}>
+                          <td className="fw-semibold">{label}</td>
+                          <td>{formatMetric(row.accuracy)}</td>
+                          <td>{formatMetric(row.recall_sensitivity)}</td>
+                          <td>{formatMetric(row.specificity)}</td>
+                          <td>{formatMetric(row.f1)}</td>
+                          <td>{formatMetric(row.roc_auc)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-
-              <div className="col-md-6">
-                <div className="p-3 border rounded-3 bg-light">
-                  <div className="d-flex align-items-center gap-2 mb-2">
-                    <span className="badge bg-secondary">SVM Model</span>
-                    <strong>Support Vector Classifier (Linear)</strong>
-                  </div>
-                  <p className="small text-muted mb-0">
-                    Constructs an optimal separating hyperplane to delineate disease boundaries.
-                  </p>
-                </div>
-              </div>
-            </div>
+            ) : (
+              <div className="text-muted small mb-4">Evaluation metrics unavailable.</div>
+            )}
 
             <button
               type="button"
@@ -279,7 +313,6 @@ function DoctorDashboard() {
           </div>
         )}
 
-        {/* Tab 3: Doctor Profile */}
         {activeTab === "profile" && (
           <div className="doctor-card-panel" style={{ maxWidth: "680px" }}>
             <h3 className="doctor-card-title mb-3">Attending Physician Profile</h3>

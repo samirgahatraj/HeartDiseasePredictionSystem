@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import axios from "axios";
+import { useState, useEffect, useCallback } from "react";
+import apiClient from "../api/client";
 import Navbar from "../components/Navbar";
 import "./Feedback.css";
 
@@ -11,7 +11,7 @@ function Feedback() {
   const [status, setStatus] = useState(null);
   const [history, setHistory] = useState([]);
 
-  const userId = localStorage.getItem("user_id") || "1";
+  const userId = localStorage.getItem("user_id");
 
   const ratingDescriptions = {
     1: "1 - Very Poor",
@@ -21,20 +21,31 @@ function Feedback() {
     5: "5 - Excellent"
   };
 
-  const fetchHistory = async () => {
-    try {
-      const res = await axios.get(`http://127.0.0.1:5000/feedback/${userId}`);
-      if (Array.isArray(res.data)) {
-        setHistory(res.data);
-      }
-    } catch (e) {
-      console.warn("Could not load feedback history:", e);
+  const loadHistory = useCallback(async () => {
+    if (!userId) return;
+    const res = await apiClient.get(`/feedback/${userId}`);
+    if (Array.isArray(res.data)) {
+      setHistory(res.data);
     }
-  };
+  }, [userId]);
 
   useEffect(() => {
-    fetchHistory();
-  }, []);
+    if (!userId) return;
+    let cancelled = false;
+    apiClient
+      .get(`/feedback/${userId}`)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.data)) {
+          setHistory(res.data);
+        }
+      })
+      .catch((e) => {
+        console.warn("Could not load feedback history:", e);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -44,8 +55,8 @@ function Feedback() {
       return;
     }
 
-    if (!message.trim()) {
-      setStatus({ type: "danger", text: "Please enter your clinical feedback message." });
+    if (!message.trim() || message.trim().length < 2) {
+      setStatus({ type: "danger", text: "Please enter a feedback message (at least 2 characters)." });
       return;
     }
 
@@ -53,8 +64,7 @@ function Feedback() {
     setStatus(null);
 
     try {
-      const res = await axios.post("http://127.0.0.1:5000/feedback", {
-        user_id: parseInt(userId, 10),
+      const res = await apiClient.post("/feedback", {
         rating: rating,
         message: message.trim()
       });
@@ -66,7 +76,7 @@ function Feedback() {
       setMessage("");
       setRating(0);
       setHoverRating(0);
-      fetchHistory();
+      await loadHistory();
     } catch (err) {
       setStatus({
         type: "danger",
@@ -87,30 +97,27 @@ function Feedback() {
       <Navbar />
 
       <main className="feedback-container">
-        {/* Page Header */}
         <div className="feedback-header">
-          <h1 className="feedback-title">Patient Feedback & Reviews</h1>
+          <h1 className="feedback-title">Patient Feedback &amp; Reviews</h1>
           <p className="feedback-subtitle">
-            Share your experience to help our clinical team improve diagnosis accuracy and care delivery.
+            Share your experience to help our clinical team improve screening clarity and care delivery.
           </p>
         </div>
 
-        {/* Feedback Input Card */}
         <div className="feedback-card">
           <h2 className="feedback-card-title">Share Your Experience</h2>
           <p className="feedback-card-desc">
-            Rate the diagnostic evaluation and provide any remarks or suggestions.
+            Rate the screening experience and provide any remarks or suggestions.
           </p>
 
           {status && (
-            <div className={`feedback-alert ${status.type}`}>
+            <div className={`feedback-alert ${status.type}`} role="status">
               <span>{status.type === "success" ? "✓" : "⚠"}</span>
               <span>{status.text}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmit}>
-            {/* Interactive Star Rating */}
             <div className="rating-section">
               <div className="rating-stars">
                 {[1, 2, 3, 4, 5].map((star) => (
@@ -134,13 +141,15 @@ function Feedback() {
               </div>
             </div>
 
-            {/* Message Area */}
             <div className="feedback-form-group">
-              <label className="feedback-label">Your Feedback / Comments</label>
+              <label className="feedback-label" htmlFor="feedback-message">
+                Your Feedback / Comments
+              </label>
               <textarea
+                id="feedback-message"
                 className="feedback-textarea"
                 rows="4"
-                placeholder="Write your feedback regarding the prediction accuracy, usability, or recommendations..."
+                placeholder="Write your feedback regarding the screening usability or recommendations..."
                 value={message}
                 onChange={(e) => {
                   setMessage(e.target.value);
@@ -150,7 +159,6 @@ function Feedback() {
               />
             </div>
 
-            {/* Submit Button */}
             <button
               type="submit"
               className="feedback-submit-btn"
@@ -161,7 +169,6 @@ function Feedback() {
           </form>
         </div>
 
-        {/* Previous Feedback History */}
         <div className="feedback-history-card">
           <div className="feedback-history-header">
             <h2 className="feedback-history-title">Your Feedback History</h2>

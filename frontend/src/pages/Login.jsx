@@ -1,12 +1,12 @@
 import { useState } from "react";
-import axios from "axios";
 import { useNavigate, Link } from "react-router-dom";
+import apiClient, { API_BASE_URL } from "../api/client";
 import "./Login.css";
 
 function Login() {
   const navigate = useNavigate();
 
-  const [role, setRole] = useState("patient"); // "patient", "doctor", or "admin"
+  const [role, setRole] = useState("patient");
   const [form, setForm] = useState({
     email: "",
     password: ""
@@ -37,7 +37,7 @@ function Login() {
     } else {
       setForm({
         email: "samir@gmail.com",
-        password: "12345"
+        password: "Patient@123"
       });
     }
     setErrorMessage("");
@@ -56,7 +56,7 @@ function Login() {
 
     try {
       if (role === "doctor") {
-        const response = await axios.post("http://127.0.0.1:5000/api/doctor/login", {
+        const response = await apiClient.post("/api/doctor/login", {
           email: form.email,
           password: form.password
         });
@@ -74,7 +74,7 @@ function Login() {
 
         navigate("/doctor/dashboard");
       } else if (role === "admin") {
-        const response = await axios.post("http://127.0.0.1:5000/login", {
+        const response = await apiClient.post("/login", {
           email: form.email,
           password: form.password,
           role: "admin"
@@ -89,7 +89,7 @@ function Login() {
 
         navigate("/admin/dashboard");
       } else {
-        const response = await axios.post("http://127.0.0.1:5000/login", {
+        const response = await apiClient.post("/login", {
           email: form.email,
           password: form.password,
           role: "patient"
@@ -112,10 +112,15 @@ function Login() {
       }
     } catch (error) {
       console.error("Login failed:", error);
-      const msg =
-        error.response?.data?.message ||
-        error.response?.data?.error ||
-        "Invalid credentials. Please check your details and try again.";
+      let msg = "Invalid credentials. Please check your details and try again.";
+      if (!error.response) {
+        msg = `Cannot connect to server (${API_BASE_URL}). Please ensure the Flask backend is running.`;
+      } else {
+        msg =
+          error.response?.data?.message ||
+          error.response?.data?.error ||
+          msg;
+      }
       setErrorMessage(msg);
     } finally {
       setLoading(false);
@@ -125,7 +130,6 @@ function Login() {
   return (
     <div className="login-page-wrapper">
       <div className="login-card-container">
-        {/* Header */}
         <div className="login-header">
           <div className="login-brand-icon">
             ❤️
@@ -136,7 +140,6 @@ function Login() {
           </p>
         </div>
 
-        {/* Role Selector Tabs */}
         <div className="role-toggle-container">
           <button
             type="button"
@@ -177,9 +180,8 @@ function Login() {
         )}
 
         <form onSubmit={loginUser}>
-          {/* Email / Doctor ID */}
           <div className="login-form-group">
-            <label className="login-label">
+            <label className="login-label" htmlFor="login-identifier">
               {role === "doctor"
                 ? "Doctor ID or Email"
                 : role === "admin"
@@ -187,6 +189,7 @@ function Login() {
                 : "Email Address"}
             </label>
             <input
+              id="login-identifier"
               className="login-input"
               name="email"
               type="text"
@@ -204,10 +207,10 @@ function Login() {
             />
           </div>
 
-          {/* Password */}
           <div className="login-form-group">
-            <label className="login-label">Password</label>
+            <label className="login-label" htmlFor="login-password">Password</label>
             <input
+              id="login-password"
               className="login-input"
               name="password"
               type="password"
@@ -234,7 +237,6 @@ function Login() {
           </button>
         </form>
 
-        {/* Quick Demo Fill Box */}
         <div className="demo-credentials-box">
           <div>
             <span>Demo: </span>
@@ -255,13 +257,12 @@ function Login() {
           </button>
         </div>
 
-        {/* Register Links */}
         <div className="text-center mt-3 pt-3 border-top">
           {role === "doctor" ? (
             <span className="text-muted small">
-              New clinician?{" "}
-              <Link to="/doctor/register" className="fw-semibold">
-                Register Doctor Profile
+              Physician accounts are provisioned by Clinic Administrators.{" "}
+              <Link to="/doctor/login" className="fw-semibold">
+                Dedicated Doctor Sign In
               </Link>
             </span>
           ) : role === "admin" ? (
@@ -270,7 +271,7 @@ function Login() {
             </span>
           ) : (
             <span className="text-muted small">
-              Don't have an account?{" "}
+              Don&apos;t have an account?{" "}
               <Link to="/register" className="fw-semibold">
                 Register as Patient
               </Link>

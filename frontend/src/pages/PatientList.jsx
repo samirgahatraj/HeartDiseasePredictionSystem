@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import apiClient from "../api/client";
 import Navbar from "../components/Navbar";
 import "./Doctor.css";
 
@@ -10,28 +10,44 @@ function PatientList() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
 
-  const fetchPatients = async (query = "") => {
+  const loadPatients = useCallback(async (query = "") => {
+    setLoading(true);
     try {
-      setLoading(true);
       const url = query
-        ? `http://127.0.0.1:5000/api/doctor/patients?search=${encodeURIComponent(query)}`
-        : "http://127.0.0.1:5000/api/doctor/patients";
-      const res = await axios.get(url);
-      setPatients(res.data);
+        ? `/api/doctor/patients?search=${encodeURIComponent(query)}`
+        : "/api/doctor/patients";
+      const res = await apiClient.get(url);
+      setPatients(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error("Failed to load patients:", err);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchPatients();
+    let cancelled = false;
+    apiClient
+      .get("/api/doctor/patients")
+      .then((res) => {
+        if (!cancelled) {
+          setPatients(Array.isArray(res.data) ? res.data : []);
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to load patients:", err);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchPatients(searchTerm);
+    loadPatients(searchTerm);
   };
 
   const formatDate = (dateStr) => {
@@ -52,25 +68,24 @@ function PatientList() {
       <Navbar />
 
       <main className="doctor-container">
-        {/* Navigation Breadcrumb / Header */}
         <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
           <div>
             <div className="d-flex align-items-center gap-2 mb-1">
               <button
+                type="button"
                 className="btn btn-sm btn-outline-secondary rounded-pill px-3"
                 onClick={() => navigate("/doctor/dashboard")}
               >
                 ← Back to Dashboard
               </button>
-              <span className="badge bg-primary-subtle text-primary">Clinic Registry</span>
+              <span className="badge bg-primary-subtle text-primary">Assigned Patients</span>
             </div>
             <h1 className="h3 fw-bold text-dark mb-0">Patient Management Directory</h1>
             <p className="text-muted small mb-0">
-              Review registered patients, past cardiac diagnostics, and clinical histories
+              Review patients assigned to your care, cardiac screenings, and clinical notes
             </p>
           </div>
 
-          {/* Search Bar */}
           <form onSubmit={handleSearchSubmit} className="d-flex gap-2">
             <input
               type="text"
@@ -89,7 +104,7 @@ function PatientList() {
                 className="btn btn-outline-secondary btn-sm"
                 onClick={() => {
                   setSearchTerm("");
-                  fetchPatients("");
+                  loadPatients("");
                 }}
               >
                 Clear
@@ -98,11 +113,10 @@ function PatientList() {
           </form>
         </div>
 
-        {/* Patient Table Panel */}
         <div className="doctor-card-panel">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h2 className="doctor-card-title">
-              Enrolled Patients ({patients.length})
+              Assigned Patients ({patients.length})
             </h2>
           </div>
 
@@ -113,8 +127,8 @@ function PatientList() {
             </div>
           ) : patients.length === 0 ? (
             <div className="text-center py-5 text-muted">
-              <h5>No patients found</h5>
-              <p className="small">Try adjusting your search criteria or register a patient.</p>
+              <h5>No assigned patients found</h5>
+              <p className="small">Contact a Clinic Administrator to assign patients to your care.</p>
             </div>
           ) : (
             <div className="table-responsive">
@@ -166,6 +180,7 @@ function PatientList() {
                         </td>
                         <td className="text-end">
                           <button
+                            type="button"
                             className="btn btn-sm btn-primary rounded-3 px-3"
                             onClick={() => navigate(`/doctor/patients/${p.id}`)}
                           >

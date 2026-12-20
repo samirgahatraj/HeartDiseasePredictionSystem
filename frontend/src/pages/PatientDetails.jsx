@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import axios from "axios";
+import apiClient from "../api/client";
 import Navbar from "../components/Navbar";
 import "./Doctor.css";
 
@@ -12,49 +12,69 @@ function PatientDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Notes state
   const [newNote, setNewNote] = useState("");
   const [submittingNote, setSubmittingNote] = useState(false);
   const [noteSuccess, setNoteSuccess] = useState("");
+  const [noteError, setNoteError] = useState("");
 
-  const doctorInternalId = localStorage.getItem("id"); // numeric ID in doctors table
   const doctorName = localStorage.getItem("name") || "Attending Physician";
 
-  const fetchPatientDetails = async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const res = await axios.get(`http://127.0.0.1:5000/api/doctor/patients/${id}`);
-      setData(res.data);
-    } catch (err) {
-      setError(err.response?.data?.error || "Failed to load patient records");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const refreshPatientDetails = useCallback(async () => {
+    const res = await apiClient.get(`/api/doctor/patients/${id}`);
+    setData(res.data);
+  }, [id]);
 
   useEffect(() => {
-    fetchPatientDetails();
+    let cancelled = false;
+    apiClient
+      .get(`/api/doctor/patients/${id}`)
+      .then((res) => {
+        if (!cancelled) {
+          setData(res.data);
+          setError("");
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(
+            err.response?.data?.message ||
+            err.response?.data?.error ||
+            "Failed to load patient records"
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
   const handleAddNote = async (e) => {
     e.preventDefault();
-    if (!newNote.trim()) return;
+    if (!newNote.trim() || newNote.trim().length < 2) {
+      setNoteError("Clinical remark must be at least 2 characters.");
+      return;
+    }
 
     try {
       setSubmittingNote(true);
       setNoteSuccess("");
-      await axios.post("http://127.0.0.1:5000/api/doctor/notes", {
-        doctor_id: doctorInternalId || 1,
-        patient_id: id,
+      setNoteError("");
+      await apiClient.post("/api/doctor/notes", {
+        patient_id: Number(id),
         notes: newNote.trim()
       });
       setNewNote("");
       setNoteSuccess("Clinical remark recorded successfully.");
-      // Refresh patient notes
-      fetchPatientDetails();
+      await refreshPatientDetails();
     } catch (err) {
-      alert(err.response?.data?.error || "Failed to save clinical note");
+      setNoteError(
+        err.response?.data?.message ||
+        err.response?.data?.error ||
+        "Failed to save clinical note"
+      );
     } finally {
       setSubmittingNote(false);
     }
@@ -80,11 +100,11 @@ function PatientDetails() {
       <Navbar />
 
       <main className="doctor-container">
-        {/* Navigation & Header */}
         <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
           <div>
             <div className="d-flex align-items-center gap-2 mb-1">
               <button
+                type="button"
                 className="btn btn-sm btn-outline-secondary rounded-pill px-3"
                 onClick={() => navigate("/doctor/patients")}
               >
@@ -96,13 +116,6 @@ function PatientDetails() {
               {data?.patient ? data.patient.name : `Patient Record #${id}`}
             </h1>
           </div>
-
-          <button
-            className="btn btn-primary btn-sm rounded-3 px-3"
-            onClick={() => navigate("/prediction")}
-          >
-            + Run New Assessment
-          </button>
         </div>
 
         {loading ? (
@@ -111,10 +124,9 @@ function PatientDetails() {
             <span>Fetching comprehensive clinical chart...</span>
           </div>
         ) : error ? (
-          <div className="alert alert-danger">{error}</div>
+          <div className="alert alert-danger" role="alert">{error}</div>
         ) : !data ? null : (
           <>
-            {/* Demographic Card */}
             <div className="doctor-card-panel mb-4">
               <div className="row g-3 align-items-center">
                 <div className="col-auto">
@@ -151,13 +163,12 @@ function PatientDetails() {
               </div>
             </div>
 
-            {/* Prediction History Table */}
             <div className="doctor-card-panel mb-4">
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <div>
                   <h3 className="doctor-card-title">Cardiovascular Prediction Timeline</h3>
                   <p className="text-muted small mb-0">
-                    Dual ML Model Evaluation (KNN vs SVM Cross-Validation)
+                    Dual ML Model Evaluation (Calibrated KNN vs SVM)
                   </p>
                 </div>
               </div>
@@ -185,8 +196,10 @@ function PatientDetails() {
                     <tbody>
                       {data.predictions.map((p) => {
                         const isFinalHigh = (p.prediction || "").toLowerCase().includes("high");
-                        const isKnnHigh = (p.knn_prediction || "").toLowerCase().includes("high");
-                        const isSvmHigh = (p.svm_prediction || "").toLowerCase().includes("high");
+                        const knnStr = (p.knn_prediction || "").toLowerCase();
+                        const svmStr = (p.svm_prediction || "").toLowerCase();
+                        const isKnnHigh = knnStr.includes("heart disease") || knnStr.includes("high");
+                        const isSvmHigh = svmStr.includes("heart disease") || svmStr.includes("high");
 
                         return (
                           <tr key={p.id}>
@@ -232,6 +245,7 @@ function PatientDetails() {
                             </td>
                             <td className="text-end">
                               <button
+                                type="button"
                                 className="btn btn-sm btn-outline-primary rounded-3 px-2 py-1"
                                 onClick={() => navigate(`/doctor/reports/${p.id}`)}
                               >
@@ -247,24 +261,23 @@ function PatientDetails() {
               )}
             </div>
 
-            {/* Doctor Notes & Clinical Remarks Section */}
             <div className="doctor-card-panel">
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <div>
-                  <h3 className="doctor-card-title">Clinical Remarks & Doctor Notes</h3>
+                  <h3 className="doctor-card-title">Clinical Remarks &amp; Doctor Notes</h3>
                   <p className="text-muted small mb-0">
-                    Physician consultation feedback, prescribed lifestyle modifications, and medication directives
+                    Physician consultation feedback, prescribed lifestyle modifications, and directives
                   </p>
                 </div>
               </div>
 
-              {/* Add Note Form */}
               <form onSubmit={handleAddNote} className="mb-4">
                 <div className="mb-2">
-                  <label className="form-label fw-semibold small text-muted">
+                  <label className="form-label fw-semibold small text-muted" htmlFor="patient-note-input">
                     Add Clinical Note / Prescription Recommendation (as {doctorName}):
                   </label>
                   <textarea
+                    id="patient-note-input"
                     className="form-control"
                     rows="3"
                     placeholder="e.g., Patient shows borderline hypertension. Monitor cholesterol and recommend 30 minutes daily cardiovascular exercise."
@@ -273,8 +286,11 @@ function PatientDetails() {
                     required
                   ></textarea>
                 </div>
+                {noteError && (
+                  <div className="alert alert-danger py-2 small mb-2" role="alert">{noteError}</div>
+                )}
                 {noteSuccess && (
-                  <div className="alert alert-success py-2 small mb-2">{noteSuccess}</div>
+                  <div className="alert alert-success py-2 small mb-2" role="status">{noteSuccess}</div>
                 )}
                 <button
                   type="submit"
@@ -285,7 +301,6 @@ function PatientDetails() {
                 </button>
               </form>
 
-              {/* List of Previous Notes */}
               <div>
                 <h6 className="fw-bold text-dark mb-3">
                   Historical Physician Remarks ({data.notes?.length || 0})

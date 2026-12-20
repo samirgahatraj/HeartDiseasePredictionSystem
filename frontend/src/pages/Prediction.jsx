@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import apiClient from "../api/client";
 import Navbar from "../components/Navbar";
 import "./Prediction.css";
 
@@ -49,7 +49,7 @@ function Prediction() {
         oldpeak: "2.5",
         slope: "1",
         ca: "2",
-        thal: "2"
+        thal: "3"
       });
     } else {
       setForm({
@@ -77,19 +77,20 @@ function Prediction() {
     setErrorMsg("");
     setPredictionData(null);
 
-    // Validate required clinical measurements
-    if (!form.age || !form.trestbps || !form.chol || !form.thalach) {
-      setErrorMsg("Please provide at least Age, Resting Blood Pressure, Cholesterol, and Max Heart Rate.");
+    const requiredKeys = [
+      "age", "sex", "cp", "trestbps", "chol", "fbs",
+      "restecg", "thalach", "exang", "oldpeak", "slope", "ca", "thal"
+    ];
+    const missing = requiredKeys.filter((k) => form[k] === "" || form[k] === null);
+    if (missing.length > 0) {
+      setErrorMsg("Please complete all 13 clinical parameters before submitting.");
       return;
     }
 
     setLoading(true);
 
     try {
-      const response = await axios.post("http://127.0.0.1:5000/predict", {
-        ...form,
-        user_id: localStorage.getItem("user_id") || "1"
-      });
+      const response = await apiClient.post("/predict", form);
 
       if (response.data && response.data.error) {
         setErrorMsg(response.data.error);
@@ -105,7 +106,8 @@ function Prediction() {
       console.error("Prediction failed:", error);
       const serverErr =
         error.response?.data?.error ||
-        "Prediction failed. Please ensure the backend server is running.";
+        error.response?.data?.message ||
+        "Prediction failed. Please check your inputs and ensure the backend server is running.";
       setErrorMsg(serverErr);
     } finally {
       setLoading(false);
@@ -126,20 +128,27 @@ function Prediction() {
     predictionData &&
     (predictionData.svm_prediction || "").toLowerCase().includes("heart disease");
 
+  const formatProb = (val) => {
+    if (typeof val !== "number" || Number.isNaN(val)) return "—";
+    return `${(val * 100).toFixed(1)}%`;
+  };
+
   return (
     <div className="prediction-page">
       <Navbar />
 
       <main className="prediction-container">
-        {/* Header */}
         <div className="prediction-header">
           <h1 className="prediction-title">Heart Disease Risk Prediction</h1>
           <p className="prediction-subtitle">
-            Enter patient biomarkers to evaluate cardiovascular disease risk via KNN & SVM clinical models.
+            Enter all 13 patient biomarkers to evaluate cardiovascular disease risk via calibrated KNN &amp; SVM pipelines.
           </p>
         </div>
 
-        {/* Quick Fill Sample Links */}
+        <div className="alert alert-warning py-2 px-3 small mb-3 rounded-3" role="note">
+          <strong>Medical Disclaimer:</strong> This tool is a <strong>screening aid only, not a medical diagnosis</strong>. Always consult a qualified physician for clinical evaluation.
+        </div>
+
         <div className="sample-data-links">
           <span>Quick Sample:</span>
           <button
@@ -166,15 +175,17 @@ function Prediction() {
 
         <div className="prediction-card">
           <form onSubmit={predictDisease}>
-            {/* Section 1: Patient Information */}
             <div className="form-section-title">1. Patient Information</div>
             <div className="row g-3">
               <div className="col-md-6">
-                <label className="med-form-label">Age (years) *</label>
+                <label className="med-form-label" htmlFor="pred-age">Age (years, 1–120) *</label>
                 <input
+                  id="pred-age"
                   className="med-form-control"
                   name="age"
                   type="number"
+                  min="1"
+                  max="120"
                   placeholder="e.g. 52"
                   value={form.age}
                   onChange={handleChange}
@@ -183,8 +194,9 @@ function Prediction() {
               </div>
 
               <div className="col-md-6">
-                <label className="med-form-label">Gender *</label>
+                <label className="med-form-label" htmlFor="pred-sex">Gender *</label>
                 <select
+                  id="pred-sex"
                   className="med-form-control"
                   name="sex"
                   value={form.sex}
@@ -192,21 +204,23 @@ function Prediction() {
                   required
                 >
                   <option value="">Select Gender</option>
-                  <option value="1">Male</option>
-                  <option value="0">Female</option>
+                  <option value="1">1 - Male</option>
+                  <option value="0">0 - Female</option>
                 </select>
               </div>
             </div>
 
-            {/* Section 2: Medical Information */}
             <div className="form-section-title">2. Medical Information</div>
             <div className="row g-3">
               <div className="col-md-6">
-                <label className="med-form-label">Resting Blood Pressure (mm Hg) *</label>
+                <label className="med-form-label" htmlFor="pred-trestbps">Resting Blood Pressure (50–300 mm Hg) *</label>
                 <input
+                  id="pred-trestbps"
                   className="med-form-control"
                   name="trestbps"
                   type="number"
+                  min="50"
+                  max="300"
                   placeholder="e.g. 120"
                   value={form.trestbps}
                   onChange={handleChange}
@@ -215,11 +229,14 @@ function Prediction() {
               </div>
 
               <div className="col-md-6">
-                <label className="med-form-label">Serum Cholesterol (mg/dl) *</label>
+                <label className="med-form-label" htmlFor="pred-chol">Serum Cholesterol (80–700 mg/dl) *</label>
                 <input
+                  id="pred-chol"
                   className="med-form-control"
                   name="chol"
                   type="number"
+                  min="80"
+                  max="700"
                   placeholder="e.g. 210"
                   value={form.chol}
                   onChange={handleChange}
@@ -228,11 +245,14 @@ function Prediction() {
               </div>
 
               <div className="col-md-6">
-                <label className="med-form-label">Maximum Heart Rate Achieved (bpm) *</label>
+                <label className="med-form-label" htmlFor="pred-thalach">Maximum Heart Rate (40–250 bpm) *</label>
                 <input
+                  id="pred-thalach"
                   className="med-form-control"
                   name="thalach"
                   type="number"
+                  min="40"
+                  max="250"
                   placeholder="e.g. 150"
                   value={form.thalach}
                   onChange={handleChange}
@@ -241,30 +261,33 @@ function Prediction() {
               </div>
 
               <div className="col-md-6">
-                <label className="med-form-label">Fasting Blood Sugar &gt; 120 mg/dl</label>
+                <label className="med-form-label" htmlFor="pred-fbs">Fasting Blood Sugar &gt; 120 mg/dl *</label>
                 <select
+                  id="pred-fbs"
                   className="med-form-control"
                   name="fbs"
                   value={form.fbs}
                   onChange={handleChange}
+                  required
                 >
                   <option value="">Select Option</option>
-                  <option value="1">True (&gt; 120 mg/dl)</option>
-                  <option value="0">False (&le; 120 mg/dl)</option>
+                  <option value="1">1 - True (&gt; 120 mg/dl)</option>
+                  <option value="0">0 - False (&le; 120 mg/dl)</option>
                 </select>
               </div>
             </div>
 
-            {/* Section 3: Clinical Parameters */}
             <div className="form-section-title">3. Clinical Parameters</div>
             <div className="row g-3">
               <div className="col-md-6">
-                <label className="med-form-label">Chest Pain Type</label>
+                <label className="med-form-label" htmlFor="pred-cp">Chest Pain Type *</label>
                 <select
+                  id="pred-cp"
                   className="med-form-control"
                   name="cp"
                   value={form.cp}
                   onChange={handleChange}
+                  required
                 >
                   <option value="">Select Chest Pain Type</option>
                   <option value="0">0 - Typical Angina</option>
@@ -275,12 +298,14 @@ function Prediction() {
               </div>
 
               <div className="col-md-6">
-                <label className="med-form-label">Resting ECG Results</label>
+                <label className="med-form-label" htmlFor="pred-restecg">Resting ECG Results *</label>
                 <select
+                  id="pred-restecg"
                   className="med-form-control"
                   name="restecg"
                   value={form.restecg}
                   onChange={handleChange}
+                  required
                 >
                   <option value="">Select ECG Result</option>
                   <option value="0">0 - Normal</option>
@@ -290,50 +315,59 @@ function Prediction() {
               </div>
 
               <div className="col-md-6">
-                <label className="med-form-label">Exercise Induced Angina</label>
+                <label className="med-form-label" htmlFor="pred-exang">Exercise Induced Angina *</label>
                 <select
+                  id="pred-exang"
                   className="med-form-control"
                   name="exang"
                   value={form.exang}
                   onChange={handleChange}
+                  required
                 >
                   <option value="">Select Option</option>
-                  <option value="1">Yes (Angina Present)</option>
-                  <option value="0">No (Angina Absent)</option>
+                  <option value="1">1 - Yes (Angina Present)</option>
+                  <option value="0">0 - No (Angina Absent)</option>
                 </select>
               </div>
 
               <div className="col-md-6">
-                <label className="med-form-label">ST Depression Induced by Exercise (oldpeak)</label>
+                <label className="med-form-label" htmlFor="pred-oldpeak">ST Depression (oldpeak, 0.0–10.0) *</label>
                 <input
+                  id="pred-oldpeak"
                   className="med-form-control"
                   name="oldpeak"
                   type="number"
                   step="0.1"
+                  min="0"
+                  max="10"
                   placeholder="e.g. 1.2"
                   value={form.oldpeak}
                   onChange={handleChange}
+                  required
                 />
               </div>
 
               <div className="col-md-4">
-                <label className="med-form-label">Slope of Peak ST</label>
+                <label className="med-form-label" htmlFor="pred-slope">Slope of Peak ST *</label>
                 <select
+                  id="pred-slope"
                   className="med-form-control"
                   name="slope"
                   value={form.slope}
                   onChange={handleChange}
+                  required
                 >
                   <option value="">Select Slope</option>
-                  <option value="0">0 - Upsloping</option>
+                  <option value="0">0 - Downsloping</option>
                   <option value="1">1 - Flat</option>
-                  <option value="2">2 - Downsloping</option>
+                  <option value="2">2 - Upsloping</option>
                 </select>
               </div>
 
               <div className="col-md-4">
-                <label className="med-form-label">Major Vessels (ca: 0-3)</label>
+                <label className="med-form-label" htmlFor="pred-ca">Major Vessels (ca: 0–3) *</label>
                 <input
+                  id="pred-ca"
                   className="med-form-control"
                   name="ca"
                   type="number"
@@ -342,20 +376,23 @@ function Prediction() {
                   placeholder="e.g. 0"
                   value={form.ca}
                   onChange={handleChange}
+                  required
                 />
               </div>
 
               <div className="col-md-4">
-                <label className="med-form-label">Thalassemia (thal)</label>
+                <label className="med-form-label" htmlFor="pred-thal">Thalassemia (thal) *</label>
                 <select
+                  id="pred-thal"
                   className="med-form-control"
                   name="thal"
                   value={form.thal}
                   onChange={handleChange}
+                  required
                 >
                   <option value="">Select Thalassemia</option>
-                  <option value="1">1 - Normal</option>
-                  <option value="2">2 - Fixed Defect</option>
+                  <option value="1">1 - Fixed Defect</option>
+                  <option value="2">2 - Normal</option>
                   <option value="3">3 - Reversible Defect</option>
                 </select>
               </div>
@@ -371,15 +408,13 @@ function Prediction() {
             </button>
           </form>
 
-          {/* Simple Medical Report Result Style */}
           {predictionData && (
             <div id="medical-assessment-report" className="medical-report-box">
               <div className="report-header">
-                <h2 className="report-main-title">Heart Disease Assessment</h2>
-                <span className="report-ref">Clinical Diagnostic Output</span>
+                <h2 className="report-main-title">Heart Disease Screening Assessment</h2>
+                <span className="report-ref">Calibrated ML Output</span>
               </div>
 
-              {/* Model Results */}
               <div className="report-sub-title">Model Results</div>
               <div className="report-models-row">
                 <div className="report-model-col">
@@ -391,8 +426,11 @@ function Prediction() {
                       }
                       style={{ fontSize: "13.5px", padding: "5px 12px" }}
                     >
-                      [ {predictionData.knn_prediction} ]
+                      {predictionData.knn_prediction}
                     </span>
+                  </div>
+                  <div className="small text-muted mt-1">
+                    P(Disease): {formatProb(predictionData.knn_probability)}
                   </div>
                 </div>
 
@@ -405,13 +443,15 @@ function Prediction() {
                       }
                       style={{ fontSize: "13.5px", padding: "5px 12px" }}
                     >
-                      [ {predictionData.svm_prediction} ]
+                      {predictionData.svm_prediction}
                     </span>
+                  </div>
+                  <div className="small text-muted mt-1">
+                    P(Disease): {formatProb(predictionData.svm_probability)}
                   </div>
                 </div>
               </div>
 
-              {/* Final Assessment */}
               <div className="report-sub-title">Final Assessment</div>
               <div
                 className={`report-final-banner ${
@@ -424,18 +464,21 @@ function Prediction() {
                 </h3>
                 <p className="report-final-advice">
                   {isHighRisk
-                    ? "Clinical parameters indicate elevated cardiovascular disease risk. Consultation with a certified cardiologist is recommended."
+                    ? "Clinical parameters indicate elevated cardiovascular disease risk. Please schedule an evaluation with a certified physician."
                     : "Clinical parameters reflect low cardiovascular disease risk. Maintain regular health screenings and physical activity."}
                 </p>
               </div>
 
-              {/* Confidence */}
               <div className="report-confidence-row">
-                <span>Prediction Confidence:</span>
+                <span>Mean Calibrated Disease Probability:</span>
                 <span className="report-confidence-val">
-                  {predictionData.confidence || "90%"}
+                  {formatProb(predictionData.consensus_probability)} (Outcome confidence: {predictionData.confidence || "—"})
                 </span>
               </div>
+
+              <p className="small text-muted mt-2 mb-0">
+                <em>{predictionData.disclaimer || "Screening aid only, not a medical diagnosis."}</em>
+              </p>
 
               <div className="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
                 <button

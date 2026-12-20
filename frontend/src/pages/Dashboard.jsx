@@ -1,32 +1,38 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import apiClient from "../api/client";
 import Navbar from "../components/Navbar";
 import "./Dashboard.css";
 
 function Dashboard() {
   const navigate = useNavigate();
   const name = localStorage.getItem("name") || "Patient";
-  const userId = localStorage.getItem("user_id") || "1";
+  const userId = localStorage.getItem("user_id");
 
   const [history, setHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(userId));
 
   useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+
     const fetchRecentHistory = async () => {
       try {
-        const response = await axios.get(`http://127.0.0.1:5000/history/${userId}`);
-        if (Array.isArray(response.data)) {
+        const response = await apiClient.get(`/history/${userId}`);
+        if (!cancelled && Array.isArray(response.data)) {
           setHistory(response.data);
         }
       } catch (err) {
         console.warn("Could not load dashboard history:", err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchRecentHistory();
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
 
   const totalPredictions = history.length;
@@ -55,7 +61,6 @@ function Dashboard() {
       <Navbar />
 
       <main className="dashboard-container">
-        {/* Welcome Header */}
         <section className="dashboard-header">
           <div>
             <h1 className="dashboard-welcome-title">Welcome, {name}</h1>
@@ -73,7 +78,6 @@ function Dashboard() {
           </button>
         </section>
 
-        {/* Quick Summary */}
         <section className="summary-section">
           <h2 className="summary-section-title">Quick Summary</h2>
           <div className="summary-metrics-grid">
@@ -96,7 +100,6 @@ function Dashboard() {
           </div>
         </section>
 
-        {/* Recent Activity */}
         <section className="activity-section">
           <div className="activity-section-header">
             <h2 className="activity-section-title">Recent Activity</h2>

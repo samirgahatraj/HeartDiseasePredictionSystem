@@ -29,7 +29,16 @@ function App() {
         <Route path="/" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/doctor/login" element={<DoctorLogin />} />
-        <Route path="/doctor/register" element={<DoctorRegister />} />
+
+        {/* Admin-only Doctor Provisioning Route */}
+        <Route
+          path="/doctor/register"
+          element={
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <DoctorRegister />
+            </ProtectedRoute>
+          }
+        />
 
         {/* Patient Protected Routes */}
         <Route

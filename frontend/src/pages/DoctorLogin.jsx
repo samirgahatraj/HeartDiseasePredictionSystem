@@ -1,6 +1,6 @@
 import { useState } from "react";
-import axios from "axios";
 import { useNavigate, Link } from "react-router-dom";
+import apiClient, { API_BASE_URL } from "../api/client";
 import "./Login.css";
 
 function DoctorLogin() {
@@ -38,7 +38,7 @@ function DoctorLogin() {
     setErrorMsg("");
 
     try {
-      const response = await axios.post("http://127.0.0.1:5000/api/doctor/login", {
+      const response = await apiClient.post("/api/doctor/login", {
         email: form.identifier,
         password: form.password
       });
@@ -59,7 +59,13 @@ function DoctorLogin() {
       navigate("/doctor/dashboard");
     } catch (error) {
       console.error("Doctor login failed:", error);
-      setErrorMsg(error.response?.data?.error || "Invalid Doctor ID/Email or password.");
+      let msg = "Invalid Doctor ID/Email or password.";
+      if (!error.response) {
+        msg = `Cannot connect to server (${API_BASE_URL}). Please ensure the Flask backend is running.`;
+      } else {
+        msg = error.response?.data?.error || error.response?.data?.message || msg;
+      }
+      setErrorMsg(msg);
     } finally {
       setLoading(false);
     }
@@ -68,7 +74,6 @@ function DoctorLogin() {
   return (
     <div className="login-page-wrapper">
       <div className="login-card-container">
-        {/* Header */}
         <div className="login-header">
           <div className="login-brand-icon">
             👨‍⚕️
@@ -87,8 +92,9 @@ function DoctorLogin() {
 
         <form onSubmit={handleLogin}>
           <div className="login-form-group">
-            <label className="login-label">Doctor ID or Email</label>
+            <label className="login-label" htmlFor="doc-login-id">Doctor ID or Email</label>
             <input
+              id="doc-login-id"
               className="login-input"
               name="identifier"
               type="text"
@@ -101,8 +107,9 @@ function DoctorLogin() {
           </div>
 
           <div className="login-form-group">
-            <label className="login-label">Password</label>
+            <label className="login-label" htmlFor="doc-login-pw">Password</label>
             <input
+              id="doc-login-pw"
               className="login-input"
               name="password"
               type="password"
@@ -123,7 +130,6 @@ function DoctorLogin() {
           </button>
         </form>
 
-        {/* Quick Demo Fill */}
         <div className="demo-credentials-box">
           <div>
             <span>Demo: </span>
@@ -138,19 +144,13 @@ function DoctorLogin() {
           </button>
         </div>
 
-        {/* Links */}
         <div className="text-center mt-3 pt-3 border-top">
-          <span className="text-muted small">
-            New clinician?{" "}
-            <Link to="/doctor/register" className="fw-semibold text-primary">
-              Register Doctor Profile
-            </Link>
-          </span>
-          <div className="mt-2">
-            <Link to="/" className="text-muted small text-decoration-none">
-              ← Return to Patient Portal
-            </Link>
+          <div className="text-muted small mb-2">
+            Doctor accounts are created by Clinic Administrators.
           </div>
+          <Link to="/" className="text-muted small text-decoration-none">
+            ← Return to Main Portal
+          </Link>
         </div>
       </div>
     </div>

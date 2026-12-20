@@ -1,40 +1,42 @@
 import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import apiClient from "../api/client";
 import Navbar from "../components/Navbar";
 import "./History.css";
 
 function History() {
   const navigate = useNavigate();
-  const [history, setHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const userId = localStorage.getItem("user_id");
 
-  // Search, Filter, and Pagination States
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(Boolean(userId));
+
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterRisk, setFilterRisk] = useState("all"); // "all" | "high" | "low"
+  const [filterRisk, setFilterRisk] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
 
-  const userId = localStorage.getItem("user_id") || "1";
-
   useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+
     const fetchHistory = async () => {
-      setLoading(true);
       try {
-        const response = await axios.get(
-          `http://127.0.0.1:5000/history/${userId}`
-        );
-        if (Array.isArray(response.data)) {
+        const response = await apiClient.get(`/history/${userId}`);
+        if (!cancelled && Array.isArray(response.data)) {
           setHistory(response.data);
         }
       } catch (error) {
         console.error("Error fetching history:", error);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchHistory();
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
 
   const formatDate = (dateStr) => {
@@ -50,7 +52,6 @@ function History() {
     }
   };
 
-  // Filtered and Searched data
   const filteredData = useMemo(() => {
     return history.filter((item) => {
       const pred = (item.prediction || "").toLowerCase();
@@ -78,7 +79,6 @@ function History() {
     });
   }, [history, filterRisk, searchTerm]);
 
-  // Pagination calculation
   const totalPages = Math.max(1, Math.ceil(filteredData.length / itemsPerPage));
   const paginatedData = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
@@ -100,12 +100,11 @@ function History() {
       <Navbar />
 
       <main className="history-container">
-        {/* Page Header */}
         <div className="history-header">
           <div>
             <h1 className="history-title">Prediction History</h1>
             <p className="history-subtitle">
-              Chronological records of previous heart disease assessments and dual ML model outputs.
+              Chronological records of previous heart disease screening assessments and dual ML model outputs.
             </p>
           </div>
 
@@ -118,7 +117,6 @@ function History() {
           </button>
         </div>
 
-        {/* Controls: Search & Filter */}
         <div className="history-controls-card">
           <input
             type="text"
@@ -153,7 +151,6 @@ function History() {
           </div>
         </div>
 
-        {/* Table Card */}
         <div className="history-table-card">
           {loading ? (
             <div className="text-center py-5 text-muted">
@@ -184,7 +181,7 @@ function History() {
                       <th>Vitals (BP/Chol/HR)</th>
                       <th>KNN Model</th>
                       <th>SVM Model</th>
-                      <th>Confidence</th>
+                      <th>Calibrated Prob. / Confidence</th>
                       <th>Final Result</th>
                     </tr>
                   </thead>
@@ -193,6 +190,10 @@ function History() {
                       const isHigh = (item.prediction || "")
                         .toLowerCase()
                         .includes("high");
+                      const probLabel =
+                        typeof item.consensus_probability === "number"
+                          ? `${(item.consensus_probability * 100).toFixed(1)}% risk`
+                          : item.confidence || "—";
 
                       return (
                         <tr key={item.id}>
@@ -217,7 +218,7 @@ function History() {
                           </td>
                           <td>
                             <span className="badge bg-light text-dark border">
-                              {item.confidence || "90%"}
+                              {probLabel}
                             </span>
                           </td>
                           <td>
@@ -232,7 +233,6 @@ function History() {
                 </table>
               </div>
 
-              {/* Pagination Bar */}
               <div className="history-pagination">
                 <div>
                   Showing {paginatedData.length} of {filteredData.length} records (Page {currentPage} of {totalPages})

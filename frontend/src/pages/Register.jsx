@@ -1,6 +1,6 @@
 import { useState } from "react";
-import axios from "axios";
 import { useNavigate, Link } from "react-router-dom";
+import apiClient, { API_BASE_URL } from "../api/client";
 import "./Login.css";
 
 function Register() {
@@ -27,8 +27,13 @@ function Register() {
   const registerUser = async (e) => {
     e.preventDefault();
 
-    if (!form.name || !form.email || !form.password) {
+    if (!form.name.trim() || !form.email.trim() || !form.password) {
       setErrorMsg("Please fill in all registration fields.");
+      return;
+    }
+
+    if (form.password.length < 8) {
+      setErrorMsg("Password must be at least 8 characters long.");
       return;
     }
 
@@ -37,17 +42,23 @@ function Register() {
     setSuccessMsg("");
 
     try {
-      const response = await axios.post("http://127.0.0.1:5000/register", form);
+      const response = await apiClient.post("/register", {
+        name: form.name.trim(),
+        email: form.email.trim(),
+        password: form.password
+      });
       setSuccessMsg(response.data.message || "Registration successful! Redirecting to sign in...");
       setTimeout(() => {
         navigate("/");
       }, 1500);
     } catch (error) {
       console.error("Registration error:", error);
-      const msg =
-        error.response?.data?.error ||
-        error.response?.data?.message ||
-        "Registration failed. Email may already be in use.";
+      let msg = "Registration failed. Email may already be in use.";
+      if (!error.response) {
+        msg = `Cannot connect to server (${API_BASE_URL}). Please ensure the Flask backend is running.`;
+      } else {
+        msg = error.response?.data?.error || error.response?.data?.message || msg;
+      }
       setErrorMsg(msg);
     } finally {
       setLoading(false);
@@ -57,7 +68,6 @@ function Register() {
   return (
     <div className="login-page-wrapper">
       <div className="login-card-container">
-        {/* Header */}
         <div className="login-header">
           <div className="login-brand-icon">
             ❤️
@@ -75,29 +85,33 @@ function Register() {
         )}
 
         {successMsg && (
-          <div className="alert alert-success py-2 px-3 small mb-3 rounded-2" role="alert">
+          <div className="alert alert-success py-2 px-3 small mb-3 rounded-2" role="status">
             {successMsg}
           </div>
         )}
 
         <form onSubmit={registerUser}>
           <div className="login-form-group">
-            <label className="login-label">Full Name</label>
+            <label className="login-label" htmlFor="reg-name">Full Name</label>
             <input
+              id="reg-name"
               className="login-input"
               name="name"
               type="text"
               placeholder="e.g. Samir Sharma"
               value={form.name}
               onChange={handleChange}
+              minLength={2}
+              maxLength={100}
               required
               autoComplete="name"
             />
           </div>
 
           <div className="login-form-group">
-            <label className="login-label">Email Address</label>
+            <label className="login-label" htmlFor="reg-email">Email Address</label>
             <input
+              id="reg-email"
               className="login-input"
               name="email"
               type="email"
@@ -110,14 +124,19 @@ function Register() {
           </div>
 
           <div className="login-form-group">
-            <label className="login-label">Password</label>
+            <label className="login-label" htmlFor="reg-password">
+              Password <span className="text-muted fw-normal">(minimum 8 characters)</span>
+            </label>
             <input
+              id="reg-password"
               className="login-input"
               name="password"
               type="password"
-              placeholder="Create a password"
+              placeholder="Create a password (8+ chars)"
               value={form.password}
               onChange={handleChange}
+              minLength={8}
+              maxLength={128}
               required
               autoComplete="new-password"
             />
@@ -139,10 +158,8 @@ function Register() {
               Sign In
             </Link>
           </span>
-          <div className="mt-2">
-            <Link to="/doctor/register" className="text-muted small text-decoration-none">
-              Are you a physician? Register Doctor Profile →
-            </Link>
+          <div className="mt-2 text-muted small">
+            Clinicians: Doctor accounts are provisioned by your Clinic Administrator.
           </div>
         </div>
       </div>
