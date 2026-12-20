@@ -8,7 +8,7 @@
 ## 1. Backend Automated Test Suite (`pytest`)
 
 **Command:** `Set-Location backend; ..\venv\Scripts\pytest.exe`  
-**Environment:** Python `3.14.7`, pytest `9.2.0`, isolated test MySQL database `heart_disease_test_db` bootstrapped directly from [database.sql](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/database/database.sql).  
+**Environment:** Python `3.14.7`, pytest `9.2.0`, isolated test MySQL database `heart_disease_test_db` bootstrapped directly from [database.sql](database/database.sql).  
 **Result:** **24 passed in 3.78s** (0 failed, 0 skipped).
 
 | Test File | Test Case | Outcome |
@@ -69,4 +69,4 @@ Verified against running Flask backend (`http://127.0.0.1:5000`, `Debug mode: of
 ## 4. Remaining Environment Blocks (Recorded Honestly)
 
 1. **Interactive Browser Automation & Screenshots:** Attempted via the `browser` subagent (`chrome_devtools` MCP). Blocked because Google Chrome remote debugging is not active on this workstation (`Could not find DevToolsActivePort for chrome at C:\Users\sahil\AppData\Local\Google\Chrome\User Data\DevToolsActivePort`). Interactive UI screenshots require enabling remote debugging at `chrome://inspect/#remote-debugging` in Chrome or capturing manually from `http://localhost:5173/`.
-2. **Local Docker Container Build / Compose Verification:** `docker` is not installed on this Windows workstation (`docker not installed`), so [docker-compose.yml](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/docker-compose.yml), [backend/Dockerfile](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/backend/Dockerfile), and [frontend/Dockerfile](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/frontend/Dockerfile) were written and configured but not executed locally. External cloud deployment was intentionally omitted per project instructions.
+2. **Local Docker Container Build / Compose Verification:** `docker` is not installed on this Windows workstation (`docker not installed`), so [docker-compose.yml](docker-compose.yml), [backend/Dockerfile](backend/Dockerfile), and [frontend/Dockerfile](frontend/Dockerfile) were written and configured but not executed locally. External cloud deployment was intentionally omitted per project instructions.

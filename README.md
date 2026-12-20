@@ -8,10 +8,10 @@ A full-stack, machine learning-driven clinical screening support application for
 
 ## Key Architecture & Features
 
-- **Frontend:** React 19 + Vite ([client.js](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/frontend/src/api/client.js)) using `VITE_API_URL`, Axios Bearer JWT attachment, automatic `401` logout/redirect, and role-guarded routes ([ProtectedRoute.jsx](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/frontend/src/components/ProtectedRoute.jsx)).
-- **Backend:** Python Flask REST API ([app.py](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/backend/app.py)) with modular blueprints ([auth.py](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/backend/auth.py), [doctor.py](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/backend/doctor.py), [admin.py](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/backend/admin.py), [feedback.py](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/backend/feedback.py)), pooled MySQL connections ([database.py](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/backend/database.py)), centralized input validation ([validation.py](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/backend/validation.py)), and `Flask-Limiter` rate limiting.
-- **Machine Learning Pipelines:** Trained and evaluated via [train.py](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ml_model/train.py) using `ColumnTransformer` (median/mode imputation, `StandardScaler` on continuous features, `OneHotEncoder` on multi-class categoricals) + Platt-calibrated `CalibratedClassifierCV` pipelines saved in [ml_model/artifacts/](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ml_model/artifacts/evaluation_metrics.json).
-- **Database:** MySQL (`heart_disease_db`) defined in [database.sql](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/database/database.sql), including `doctor_patient_assignments` to enforce scoped clinical access.
+- **Frontend:** React 19 + Vite ([client.js](frontend/src/api/client.js)) using `VITE_API_URL`, Axios Bearer JWT attachment, automatic `401` logout/redirect, and role-guarded routes ([ProtectedRoute.jsx](frontend/src/components/ProtectedRoute.jsx)).
+- **Backend:** Python Flask REST API ([app.py](backend/app.py)) with modular blueprints ([auth.py](backend/auth.py), [doctor.py](backend/doctor.py), [admin.py](backend/admin.py), [feedback.py](backend/feedback.py)), pooled MySQL connections ([database.py](backend/database.py)), centralized input validation ([validation.py](backend/validation.py)), and `Flask-Limiter` rate limiting.
+- **Machine Learning Pipelines:** Trained and evaluated via [train.py](ml_model/train.py) using `ColumnTransformer` (median/mode imputation, `StandardScaler` on continuous features, `OneHotEncoder` on multi-class categoricals) + Platt-calibrated `CalibratedClassifierCV` pipelines saved in [ml_model/artifacts/](ml_model/artifacts/evaluation_metrics.json).
+- **Database:** MySQL (`heart_disease_db`) defined in [database.sql](database/database.sql), including `doctor_patient_assignments` to enforce scoped clinical access.
 
 ---
 
@@ -60,7 +60,7 @@ HeartDiseasePredictionSystem/
 
 ## Security & Access Control
 
-1. **No Hard-Coded Secrets:** `AUTH_SECRET_KEY` and MySQL credentials (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`) are loaded strictly from environment variables ([config.py](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/backend/config.py)). The backend refuses to start if required secrets are missing.
+1. **No Hard-Coded Secrets:** `AUTH_SECRET_KEY` and MySQL credentials (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`) are loaded strictly from environment variables ([config.py](backend/config.py)). The backend refuses to start if required secrets are missing.
 2. **PyJWT Authentication (`HS256`):** Tokens include `sub: "<role>:<id>"`, `user_id`, `role`, `iat`, and `exp` to eliminate cross-table ID confusion between `users` and `doctors`.
 3. **Strict Role-Based Access Control (RBAC):**
    - `POST /register` is strictly locked to `patient` accounts (explicit `admin`/`doctor` role requests return `403`).
@@ -96,7 +96,7 @@ HeartDiseasePredictionSystem/
 | **Logistic Regression (Baseline)** | `0.8571 ± 0.0653` | `0.7907 ± 0.1176` | `0.9147 ± 0.0589` | `0.8322 ± 0.0827` | `0.9109 ± 0.0638` |
 | **Dual Consensus (`KNN OR SVM`)** | `0.8309 ± 0.0661` | `0.8049 ± 0.1159` | `0.8540 ± 0.1014` | `0.8119 ± 0.0752` | `0.9171 ± 0.0611` |
 
-Full details and confusion matrices are documented in [ML_EVALUATION_REPORT.md](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ML_EVALUATION_REPORT.md).
+Full details and confusion matrices are documented in [ML_EVALUATION_REPORT.md](ML_EVALUATION_REPORT.md).
 
 ---
 
@@ -109,7 +109,7 @@ cp .env.example .env
 ```
 
 ### 2. Database Initialization
-Start MySQL 8.0+ and load [database.sql](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/database/database.sql):
+Start MySQL 8.0+ and load [database.sql](database/database.sql):
 ```bash
 mysql -u root -p < database/database.sql
 ```

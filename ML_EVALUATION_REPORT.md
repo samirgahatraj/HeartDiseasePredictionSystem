@@ -1,11 +1,11 @@
 # Machine Learning Evaluation Report
 
 **Dataset:** `ml_model/dataset/heart.csv`  
-**Training & Evaluation Script:** [train.py](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ml_model/train.py)  
+**Training & Evaluation Script:** [train.py](ml_model/train.py)  
 **Saved Canonical Artifacts:**
-- [knn_pipeline.joblib](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ml_model/artifacts/knn_pipeline.joblib)
-- [svm_pipeline.joblib](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ml_model/artifacts/svm_pipeline.joblib)
-- [evaluation_metrics.json](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ml_model/artifacts/evaluation_metrics.json)  
+- [knn_pipeline.joblib](ml_model/artifacts/knn_pipeline.joblib)
+- [svm_pipeline.joblib](ml_model/artifacts/svm_pipeline.joblib)
+- [evaluation_metrics.json](ml_model/artifacts/evaluation_metrics.json)  
 **Scikit-learn Version:** `1.9.1`
 
 ---
@@ -80,7 +80,7 @@ All classification metrics treat `target = 0` (**Heart Disease**) as the positiv
 
 ## 4. Generated Evaluation Charts
 
-- [model_cv_comparison.png](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ml_model/reports/model_cv_comparison.png) — 10-Fold Nested CV metrics (Mean ± SD)
-- [roc_curves_comparison.png](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ml_model/reports/roc_curves_comparison.png) — Out-of-fold ROC curves
-- [confusion_matrices.png](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ml_model/reports/confusion_matrices.png) — Out-of-fold confusion matrices
-- [calibration_curves.png](file:///c:/Users/sahil/Desktop/HeartDiseasePredictionSystem/ml_model/reports/calibration_curves.png) — Probability calibration reliability diagrams
+- [model_cv_comparison.png](ml_model/reports/model_cv_comparison.png) — 10-Fold Nested CV metrics (Mean ± SD)
+- [roc_curves_comparison.png](ml_model/reports/roc_curves_comparison.png) — Out-of-fold ROC curves
+- [confusion_matrices.png](ml_model/reports/confusion_matrices.png) — Out-of-fold confusion matrices
+- [calibration_curves.png](ml_model/reports/calibration_curves.png) — Probability calibration reliability diagrams
