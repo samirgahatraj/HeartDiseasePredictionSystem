@@ -1,0 +1,176 @@
+{
+  "scikit_learn_version": "1.9.1",
+  "dataset_audit": {
+    "raw_rows": 303,
+    "duplicate_rows_removed": 1,
+    "cleaned_rows": 302,
+    "ca_missing_code_4_converted_to_nan": 4,
+    "thal_missing_code_0_converted_to_nan": 2,
+    "target_distribution": {
+      "heart_disease_0": 138,
+      "no_heart_disease_1": 164
+    }
+  },
+  "cv_summary": {
+    "knn": {
+      "accuracy": {
+        "mean": 0.8309,
+        "std": 0.0539
+      },
+      "precision": {
+        "mean": 0.8532,
+        "std": 0.0928
+      },
+      "recall_sensitivity": {
+        "mean": 0.7758,
+        "std": 0.118
+      },
+      "specificity": {
+        "mean": 0.8787,
+        "std": 0.0816
+      },
+      "f1": {
+        "mean": 0.8048,
+        "std": 0.0673
+      },
+      "roc_auc": {
+        "mean": 0.9172,
+        "std": 0.055
+      },
+      "brier": {
+        "mean": 0.1183,
+        "std": 0.0345
+      }
+    },
+    "svm": {
+      "accuracy": {
+        "mean": 0.844,
+        "std": 0.0595
+      },
+      "precision": {
+        "mean": 0.8718,
+        "std": 0.0829
+      },
+      "recall_sensitivity": {
+        "mean": 0.7835,
+        "std": 0.1247
+      },
+      "specificity": {
+        "mean": 0.8967,
+        "std": 0.071
+      },
+      "f1": {
+        "mean": 0.8181,
+        "std": 0.0761
+      },
+      "roc_auc": {
+        "mean": 0.9068,
+        "std": 0.0688
+      },
+      "brier": {
+        "mean": 0.1173,
+        "std": 0.0395
+      }
+    },
+    "logistic_regression": {
+      "accuracy": {
+        "mean": 0.8571,
+        "std": 0.0653
+      },
+      "precision": {
+        "mean": 0.8884,
+        "std": 0.0715
+      },
+      "recall_sensitivity": {
+        "mean": 0.7907,
+        "std": 0.1176
+      },
+      "specificity": {
+        "mean": 0.9147,
+        "std": 0.0589
+      },
+      "f1": {
+        "mean": 0.8322,
+        "std": 0.0827
+      },
+      "roc_auc": {
+        "mean": 0.9109,
+        "std": 0.0638
+      },
+      "brier": {
+        "mean": 0.1138,
+        "std": 0.0377
+      }
+    },
+    "consensus": {
+      "accuracy": {
+        "mean": 0.8309,
+        "std": 0.0661
+      },
+      "precision": {
+        "mean": 0.8341,
+        "std": 0.1041
+      },
+      "recall_sensitivity": {
+        "mean": 0.8049,
+        "std": 0.1159
+      },
+      "specificity": {
+        "mean": 0.854,
+        "std": 0.1014
+      },
+      "f1": {
+        "mean": 0.8119,
+        "std": 0.0752
+      },
+      "roc_auc": {
+        "mean": 0.9171,
+        "std": 0.0611
+      },
+      "brier": {
+        "mean": 0.1155,
+        "std": 0.0364
+      }
+    }
+  },
+  "confusion_matrices": {
+    "knn": {
+      "tn": 144,
+      "fp": 20,
+      "fn": 31,
+      "tp": 107
+    },
+    "svm": {
+      "tn": 147,
+      "fp": 17,
+      "fn": 30,
+      "tp": 108
+    },
+    "logistic_regression": {
+      "tn": 150,
+      "fp": 14,
+      "fn": 29,
+      "tp": 109
+    },
+    "consensus": {
+      "tn": 140,
+      "fp": 24,
+      "fn": 27,
+      "tp": 111
+    }
+  },
+  "production_tuning": {
+    "knn_best_params": {
+      "clf__metric": "manhattan",
+      "clf__n_neighbors": 15,
+      "clf__weights": "uniform"
+    },
+    "knn_inner_cv_roc_auc": 0.9123,
+    "svm_best_params": {
+      "clf__C": 5.0,
+      "clf__gamma": "auto",
+      "clf__kernel": "rbf"
+    },
+    "svm_inner_cv_roc_auc": 0.9131
+  }
+}
