@@ -2,6 +2,7 @@ venv/
 
 __pycache__/
 *.pyc
+.pytest_cache/
 
 frontend/node_modules/
 frontend/dist/
@@ -9,3 +10,5 @@ frontend/dist/
 .vscode/
 
 .env
+backend/.env
+frontend/.env
