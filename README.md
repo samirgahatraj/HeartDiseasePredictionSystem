@@ -8,8 +8,8 @@ A full-stack, machine learning-driven clinical screening support application for
 
 ## Key Architecture & Features
 
-- **Frontend:** React 19 + Vite ([client.js](frontend/src/api/client.js)) supporting both explicit `VITE_API_URL` (e.g., `http://127.0.0.1:5000` or `https://api.yourdomain.com`) and same-origin reverse proxying (`VITE_API_URL=""` via [nginx.conf](frontend/nginx.conf)), Axios Bearer JWT attachment, automatic `401` logout/redirect, and role-guarded routes ([ProtectedRoute.jsx](frontend/src/components/ProtectedRoute.jsx)).
-- **Backend:** Python Flask REST API ([app.py](backend/app.py)) with modular blueprints ([auth.py](backend/auth.py), [doctor.py](backend/doctor.py), [admin.py](backend/admin.py), [feedback.py](backend/feedback.py)), pooled MySQL connections with optional SSL/TLS ([database.py](backend/database.py)), centralized input validation ([validation.py](backend/validation.py)), `ProxyFix` + HTTPS/security headers, and `Flask-Limiter` rate limiting.
+- **Frontend:** React 19 + Vite ([client.js](frontend/src/api/client.js)) supporting both explicit `VITE_API_URL` (e.g., `http://127.0.0.1:5000` in Vite dev) and same-origin reverse proxying (`VITE_API_URL=""` via [nginx.conf](frontend/nginx.conf) in Docker Compose), Axios Bearer JWT attachment, automatic `401` logout/redirect, and role-guarded routes ([ProtectedRoute.jsx](frontend/src/components/ProtectedRoute.jsx)).
+- **Backend:** Python Flask REST API ([app.py](backend/app.py)) with modular blueprints ([auth.py](backend/auth.py), [doctor.py](backend/doctor.py), [admin.py](backend/admin.py), [feedback.py](backend/feedback.py)), pooled MySQL connections with optional SSL/TLS ([database.py](backend/database.py)), centralized input validation ([validation.py](backend/validation.py)), `ProxyFix` + security headers, and `Flask-Limiter` rate limiting.
 - **Machine Learning Pipelines:** Trained and evaluated via [train.py](ml_model/train.py) using `ColumnTransformer` (median/mode imputation, `StandardScaler` on continuous features, `OneHotEncoder` on multi-class categoricals) + Platt-calibrated `CalibratedClassifierCV` pipelines saved in [ml_model/artifacts/](ml_model/artifacts/evaluation_metrics.json).
 - **Database:** Pure production DDL schema in [database.sql](database/database.sql) (no demo accounts or default credentials), including `doctor_patient_assignments` to enforce scoped clinical access.
 
@@ -21,7 +21,9 @@ A full-stack, machine learning-driven clinical screening support application for
 HeartDiseasePredictionSystem/
 ├── .github/workflows/ci.yml         # GitHub Actions CI (v7 actions: lint, build, audit, pytest, docker-compose)
 ├── .env.example                     # Environment configuration template
-├── docker-compose.yml               # Multi-container MySQL + Flask + Nginx production setup
+├── docker-compose.yml               # Final local deployment stack (MySQL + Flask + Nginx; private DB/API ports)
+├── DEPLOY.md                        # Examiner Docker Compose guide & future cloud hosting notes
+├── render.yaml                      # Optional future cloud deployment blueprint (not deployed)
 ├── requirements.txt                 # Pinned Python dependencies
 ├── database/
 │   └── database.sql                 # Pure MySQL DDL schema (no demo accounts)
@@ -30,8 +32,8 @@ HeartDiseasePredictionSystem/
 ├── backend/
 │   ├── Dockerfile
 │   ├── pytest.ini
-│   ├── app.py                       # Flask app factory, /predict, /history, /api/model-metrics, /health
-│   ├── auth.py                      # Patient-only /register & rate-limited /login
+│   ├── app.py                       # Flask app factory, /api/predict, /api/history, /api/model-metrics, /api/health
+│   ├── auth.py                      # Patient-only /api/register & rate-limited /api/login
 │   ├── admin.py                     # Admin-only user directory, admin creation, & doctor-patient assignments
 │   ├── doctor.py                    # Admin-provisioned doctor registration, scoped patient/report/note APIs
 │   ├── feedback.py                  # Patient feedback submission & scoped retrieval
@@ -41,9 +43,9 @@ HeartDiseasePredictionSystem/
 │   ├── security.py                  # PyJWT HS256 token issue/verify, RBAC decorators, assignment checks
 │   ├── validation.py                # Centralized strict validation for all 13 features & API payloads
 │   ├── seed.py                      # CLI database bootstrap (--demo opt-in disabled in production)
-│   └── tests/                       # Isolated pytest test suite (27 tests)
+│   └── tests/                       # Isolated pytest test suite (28 tests)
 ├── frontend/
-│   ├── Dockerfile & nginx.conf      # Multi-stage Vite + Nginx reverse-proxy container
+│   ├── Dockerfile & nginx.conf      # Multi-stage Vite + Nginx reverse-proxy container (/api/* -> backend:5000)
 │   ├── .env.example
 │   ├── package.json
 │   └── src/
@@ -68,17 +70,17 @@ HeartDiseasePredictionSystem/
    - Demo accounts are **disabled by default** and blocked when `APP_ENV=production` ([seed.py](backend/seed.py)); UI autofill hints are disabled unless `VITE_ENABLE_DEMO_AUTOFILL=true`.
 2. **PyJWT Authentication (`HS256`):** Tokens include `sub: "<role>:<id>"`, `user_id`, `role`, `iat`, and `exp` to eliminate cross-table ID confusion between `users` and `doctors`.
 3. **Strict Role-Based Access Control (RBAC):**
-   - `POST /register` is strictly locked to `patient` accounts (`403` on non-patient role requests).
+   - `POST /api/register` (and `/register`) is strictly locked to `patient` accounts (`403` on non-patient role requests).
    - `POST /api/admin/register` and `POST /api/doctor/register` require `@require_role("admin")`.
    - Doctors can only inspect patients, predictions, clinical notes, and reports for patients explicitly assigned via `doctor_patient_assignments`.
-   - `POST /api/doctor/notes` derives `doctor_id` solely from the authenticated doctor's JWT; `POST /predict` and `POST /feedback` derive `user_id` from the authenticated user's JWT.
-4. **Hardening:** 8-character password minimum (`Werkzeug` scrypt hashing), parameterized SQL queries, `Flask-Limiter` (`10 per minute`) on logins, strict `CORS_ORIGINS` (forbids `*`), `ProxyFix` + `FORCE_HTTPS` + security headers (`X-Content-Type-Options`, `X-Frame-Options`, HSTS), and frontend `401` auto-redirect.
+   - `POST /api/doctor/notes` derives `doctor_id` solely from the authenticated doctor's JWT; `POST /api/predict` and `POST /api/feedback` derive `user_id` from the authenticated user's JWT.
+4. **Hardening:** 8-character password minimum (`Werkzeug` scrypt hashing), parameterized SQL queries, `Flask-Limiter` (`10 per minute`) on logins, strict `CORS_ORIGINS` (forbids `*`), `ProxyFix` + `FORCE_HTTPS` + security headers (`X-Content-Type-Options`, `X-Frame-Options`, HSTS), private MySQL/Flask container ports in Docker Compose, and frontend `401` auto-redirect.
 
 ---
 
 ## Prediction Rule, Calibrated Probabilities & ML Evaluation
 
-- **Individual Calibrated Probabilities:** `POST /predict` returns calibrated `knn_probability` and `svm_probability` (`CalibratedClassifierCV`, Platt scaling) without any fabricated or combined outcome confidence percentages.
+- **Individual Calibrated Probabilities:** `POST /api/predict` returns calibrated `knn_probability` and `svm_probability` (`CalibratedClassifierCV`, Platt scaling) without any fabricated or combined outcome confidence percentages.
 - **OR-Based Classification Rule:** `High Risk` is flagged if **either** the calibrated KNN model **or** the calibrated SVM model predicts Heart Disease (`P(Disease) >= 0.50`); `Low Risk` requires **both** models to predict No Heart Disease.
 - **Legacy Historical Records:** Pre-calibration database rows lacking `knn_probability` / `svm_probability` are flagged `is_legacy_record: true` and rendered as `Legacy (pre-calibration)` without surfacing legacy fabricated percentages.
 
@@ -95,50 +97,58 @@ Full details, dataset feature encodings, and comparison charts are documented in
 
 ---
 
-## Setup & Running Locally
+## Examiner Installation & Execution Instructions
 
-### 1. Environment Configuration
-```bash
-cp .env.example .env
-# Edit .env with DB_PASSWORD, AUTH_SECRET_KEY, SEED_ADMIN_EMAIL, and SEED_ADMIN_PASSWORD
-```
+### Option 1: Local Docker Compose Deployment (Primary Academic Demonstration Method)
 
-### 2. Database Initialization
-Start MySQL 8.0+ and load the schema:
-```bash
-mysql -u root -p < database/database.sql
-```
+1. **Configure environment variables:**
+   ```bash
+   cp .env.example .env
+   ```
+   Update `.env` with strong values for `DB_PASSWORD`, `AUTH_SECRET_KEY`, `SEED_ADMIN_EMAIL`, and `SEED_ADMIN_PASSWORD`, and set `APP_ENV=production`, `CORS_ORIGINS=http://localhost:5173`, `VITE_API_URL=`, `SEED_DEMO_ACCOUNTS=false`, and `VITE_ENABLE_DEMO_AUTOFILL=false`.
+2. **Start the containers:**
+   ```bash
+   docker compose up -d --build
+   ```
+3. **Access & examine all 3 workflows at `http://localhost:5173/`:**
+   - **Clinic Admin:** Sign in at `/` (Admin tab) with your `.env` `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` → provision a Doctor and assign patients.
+   - **Patient:** Register a new patient at `/register`, sign in, evaluate risk at `/prediction`, view `/history`, and submit `/feedback`.
+   - **Doctor:** Sign in at `/doctor/login` with the admin-provisioned account → view assigned patient timelines, record clinical notes, and print diagnostic reports.
+4. **Tear down when finished:**
+   ```bash
+   docker compose down -v
+   ```
 
-### 3. Backend Setup & Seeding
-```bash
-python -m venv venv
-# Windows PowerShell:
-.\venv\Scripts\Activate.ps1
-# Linux/macOS:
-# source venv/bin/activate
+See [DEPLOY.md](DEPLOY.md) for detailed configuration notes.
 
-pip install -r requirements.txt
+### Option 2: Running Directly in Local Dev Environment (Without Docker)
 
-cd backend
-# Production/clean initialization (creates environment-configured admin only, no demo accounts):
-python seed.py
+1. Start MySQL 8.0+ and load the schema:
+   ```bash
+   mysql -u root -p < database/database.sql
+   ```
+2. Configure `.env` (from `.env.example`) with `APP_ENV=development`, `DB_HOST=localhost`, `DB_PASSWORD`, `AUTH_SECRET_KEY`, `SEED_ADMIN_EMAIL`, and `SEED_ADMIN_PASSWORD`.
+3. Install Python dependencies, bootstrap admin (or optional `--demo` accounts in non-production), and start Flask:
+   ```bash
+   python -m venv venv
+   # Windows PowerShell: .\venv\Scripts\Activate.ps1
+   # Linux/macOS: source venv/bin/activate
+   pip install -r requirements.txt
+   cd backend
+   python seed.py          # admin only
+   # python seed.py --demo # optional local academic demo accounts (blocked in production)
+   python app.py
+   ```
+4. Start the React frontend:
+   ```bash
+   cd frontend
+   npm ci
+   npm run dev
+   ```
+   Open `http://localhost:5173/` (API runs at `http://127.0.0.1:5000`).
 
-# Optional local development/academic demo seeding (disabled when APP_ENV=production):
-python seed.py --demo
+### Automated Tests & Quality Checks
 
-python app.py
-```
-Backend runs at `http://127.0.0.1:5000`.
-
-### 4. Frontend Setup
-```bash
-cd frontend
-npm install
-npm run dev
-```
-Frontend runs at `http://localhost:5173`.
-
-### 5. Automated Tests & Quality Checks
 ```bash
 # Backend pytest suite (creates & cleans up isolated heart_disease_test_db)
 cd backend
@@ -148,18 +158,12 @@ pytest
 cd ../frontend
 npm run lint
 npm run build
-npm audit
+npm audit --audit-level=high
 ```
 
 ---
 
-## Docker Compose (Production-Ready Container Stack)
+## Deployment Status & Future Enhancement
 
-```bash
-cp .env.example .env
-# Set APP_ENV=production, strong DB_PASSWORD, AUTH_SECRET_KEY,
-# SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD, and CORS_ORIGINS in .env
-docker compose up --build -d
-```
-
-- **Deployment Status:** Not yet deployed to an external cloud host (awaiting deployment target selection and authorization). See [TEST_RESULTS.md](TEST_RESULTS.md) and [INSTRUCTOR_REVIEW_RESOLUTION.md](INSTRUCTOR_REVIEW_RESOLUTION.md) for verified test and CI details.
+- **Current Deployment:** Verified local deployment via **Docker Compose** (automated fresh-install + 3-role E2E verification passing in [GitHub Actions Run #50735344510](https://github.com/samirgahatraj/HeartDiseasePredictionSystem/actions/runs/50735344510)) and verified local React + Flask + MySQL + ML execution (documented in [TEST_RESULTS.md](TEST_RESULTS.md)).
+- **Future Enhancement (External Cloud Hosting):** The system is intentionally **not** deployed to an external cloud host for this academic submission. External cloud hosting (such as Render + managed TLS MySQL via [`render.yaml`](render.yaml) or a HTTPS-terminated VPS) is documented in [DEPLOY.md](DEPLOY.md) as a future enhancement if required.

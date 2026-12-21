@@ -2,7 +2,8 @@
 
 **Branch:** `main`  
 **Verified Commit (All 3 CI Jobs Passing):** `f6bf5ad0a012e14ab0b92fc179ce23af9a677e84`  
-**GitHub Actions Run:** [Run #50735344510](https://github.com/samirgahatraj/HeartDiseasePredictionSystem/actions/runs/50735344510) (`completed` — `success`)
+**GitHub Actions Run:** [Run #50735344510](https://github.com/samirgahatraj/HeartDiseasePredictionSystem/actions/runs/50735344510) (`completed` — `success`)  
+**Local Deployment Model:** Docker Compose (academic demonstration) + verified local React/Flask/MySQL execution. External cloud hosting is intentionally not performed (documented as a future enhancement).
 
 ---
 
@@ -74,12 +75,14 @@ Run [50735344510](https://github.com/samirgahatraj/HeartDiseasePredictionSystem/
 
 ---
 
-## 4. Headless Browser End-to-End Verification & Screenshots (Playwright + Edge)
+## 4. Local Full-Stack & Browser End-to-End Verification (Playwright + Edge)
 
-Executed end-to-end against live Vite frontend (`http://localhost:5173`) and Flask backend (`http://127.0.0.1:5000`) backed by MySQL:
-- **Console errors:** `[]` (0 errors)
-- **Uncaught page errors:** `[]` (0 errors)
-- **Failed HTTP responses (>= 400):** `[]` (0 errors)
+Verified live local execution across all components (`React` on `:5173`, `Flask` + calibrated KNN/SVM pipelines on `:5000`, `MySQL` on `:3306`):
+- **Re-verified after `/api/*` route updates:**
+  - **Console errors:** `[]` (0 errors)
+  - **Uncaught page errors:** `[]` (0 errors)
+  - **Failed HTTP responses (>= 400):** `[]` (0 errors)
+- **Host note:** Docker Desktop is not installed on this Windows workstation, so Docker Compose fresh-install execution was verified in GitHub Actions `ubuntu-latest` (`docker-compose-verify`), while local services were verified directly with Python `venv`, Vite, and MySQL 8.
 
 Captured screenshots in `docs/screenshots/`:
 1. [01_login_page.png](docs/screenshots/01_login_page.png) — Role-switched Login portal (demo autofill disabled by default)
@@ -95,7 +98,6 @@ Captured screenshots in `docs/screenshots/`:
 
 ---
 
-## 5. External Deployment Status
+## 5. External Cloud Hosting Status
 
-- External deployment artifacts ([render.yaml](render.yaml), [DEPLOY.md](DEPLOY.md), [docker-compose.yml](docker-compose.yml)) are prepared and ready.
-- External cloud deployment has **not** been executed yet — awaiting user approval and target hosting platform/credentials.
+- **Status:** Intentionally **not** deployed externally. Docker Compose serves as the final local deployment method for academic demonstration; cloud hosting is documented in [DEPLOY.md](DEPLOY.md) as a future enhancement.
