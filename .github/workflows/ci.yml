@@ -15,12 +15,12 @@ jobs:
         working-directory: frontend
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
@@ -32,7 +32,8 @@ jobs:
 
       - name: Run production build
         env:
-          VITE_API_URL: http://127.0.0.1:5000
+          VITE_API_URL: ""
+          VITE_ENABLE_DEMO_AUTOFILL: "false"
         run: npm run build
 
       - name: Run npm security audit
@@ -57,10 +58,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.14"
 
@@ -72,6 +73,7 @@ jobs:
       - name: Run pytest suite
         working-directory: backend
         env:
+          APP_ENV: testing
           DB_HOST: 127.0.0.1
           DB_PORT: "3306"
           DB_USER: root
@@ -82,4 +84,125 @@ jobs:
           CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
           SEED_ADMIN_EMAIL: admin@cardio.org
           SEED_ADMIN_PASSWORD: adminPassword123
+          SEED_DEMO_ACCOUNTS: "true"
         run: pytest
+
+  docker-compose-verify:
+    name: Docker Compose Fresh Install & 3-Role E2E Verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Start fresh Docker Compose stack (production mode, demo disabled)
+        env:
+          APP_ENV: production
+          DB_PASSWORD: ci_docker_mysql_password
+          DB_NAME: heart_disease_db
+          AUTH_SECRET_KEY: ci-docker-compose-secret-key-at-least-32-chars
+          CORS_ORIGINS: http://localhost:5173
+          SEED_ADMIN_EMAIL: admin@cardio.org
+          SEED_ADMIN_PASSWORD: AdminDockerPass123!
+          VITE_API_URL: ""
+          VITE_ENABLE_DEMO_AUTOFILL: "false"
+        run: |
+          docker compose up -d --build --wait
+          docker compose ps
+
+      - name: Verify all 3 roles and security via Nginx reverse proxy
+        run: |
+          python3 - <<'EOF'
+          import json
+          import urllib.error
+          import urllib.request
+
+          BASE = "http://localhost:5173"
+
+          def req(path, method="GET", data=None, token=None):
+              headers = {"Content-Type": "application/json"}
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              body = json.dumps(data).encode() if data is not None else None
+              r = urllib.request.Request(f"{BASE}{path}", data=body, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(r, timeout=10) as resp:
+                      ct = resp.headers.get("Content-Type", "")
+                      raw = resp.read().decode()
+                      return resp.status, (json.loads(raw) if "json" in ct else raw)
+              except urllib.error.HTTPError as e:
+                  return e.code, json.loads(e.read().decode())
+
+          # 1. Frontend & backend health via Nginx
+          st, _ = req("/")
+          assert st == 200
+          st, h = req("/health")
+          assert st == 200 and h["status"] == "ok"
+
+          # 2. Verify demo accounts do NOT exist in fresh production install
+          st, _ = req("/login", "POST", {"email": "samir@gmail.com", "password": "Patient@123", "role": "patient"})
+          assert st == 401, f"Demo patient should not exist in prod: {st}"
+          st, _ = req("/api/doctor/login", "POST", {"email": "dr.samir@cardio.org", "password": "doctorPassword123"})
+          assert st == 401, f"Demo doctor should not exist in prod: {st}"
+
+          # 3. Admin login with env-configured credentials
+          st, adm = req("/login", "POST", {"email": "admin@cardio.org", "password": "AdminDockerPass123!", "role": "admin"})
+          assert st == 200, adm
+          adm_tok = adm["token"]
+
+          # 4. Admin provisions doctor
+          st, doc_reg = req("/api/doctor/register", "POST", {
+              "doctor_id": "DOC-CI-01",
+              "name": "Dr. CI Verify",
+              "email": "dr.ci@cardio.org",
+              "password": "DoctorCiPass123!",
+              "specialization": "Cardiologist",
+              "clinic_hospital": "CI Hospital",
+              "phone": "+977-9800000001",
+          }, token=adm_tok)
+          assert st == 201, doc_reg
+
+          # 5. Patient registers publicly
+          st, pat_reg = req("/register", "POST", {
+              "name": "CI Patient",
+              "email": "patient.ci@cardio.org",
+              "password": "PatientCiPass123!",
+          })
+          assert st == 201, pat_reg
+          pat_tok = pat_reg["token"]
+          pat_id = pat_reg["user_id"]
+
+          # 6. Admin assigns patient to doctor
+          st, assign = req("/api/admin/assignments", "POST", {
+              "doctor_id": doc_reg["id"],
+              "patient_id": pat_id,
+          }, token=adm_tok)
+          assert st == 201, assign
+
+          # 7. Patient runs calibrated prediction (no combined confidence returned)
+          st, pred = req("/predict", "POST", {
+              "age": 67, "sex": 1, "cp": 0, "trestbps": 160, "chol": 286,
+              "fbs": 0, "restecg": 0, "thalach": 108, "exang": 1,
+              "oldpeak": 2.5, "slope": 1, "ca": 2, "thal": 3,
+          }, token=pat_tok)
+          assert st == 200, pred
+          assert "confidence" not in pred and "consensus_probability" not in pred
+          assert 0.0 <= pred["knn_probability"] <= 1.0
+          assert 0.0 <= pred["svm_probability"] <= 1.0
+          assert "classification_rule" in pred
+
+          # 8. Doctor logs in and reads assigned patient report & adds clinical note
+          st, doc_login = req("/api/doctor/login", "POST", {"email": "dr.ci@cardio.org", "password": "DoctorCiPass123!"})
+          assert st == 200, doc_login
+          doc_tok = doc_login["token"]
+          st, _ = req(f"/api/doctor/patients/{pat_id}", token=doc_tok)
+          assert st == 200
+          st, _ = req("/api/doctor/notes", "POST", {"patient_id": pat_id, "notes": "Docker Compose CI check."}, token=doc_tok)
+          assert st == 201
+          st, _ = req(f"/api/doctor/reports/{pred['id']}", token=doc_tok)
+          assert st == 200
+          print("Docker Compose 3-role E2E verification PASSED!")
+          EOF
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v

@@ -454,9 +454,8 @@ function Prediction() {
 
               <div className="report-sub-title">Final Assessment</div>
               <div
-                className={`report-final-banner ${
-                  isHighRisk ? "report-final-high" : "report-final-low"
-                }`}
+                className={`report-final-banner ${isHighRisk ? "report-final-high" : "report-final-low"
+                  }`}
               >
                 <div className="report-final-label">Consensus Outcome</div>
                 <h3 className="report-final-status">
@@ -469,11 +468,12 @@ function Prediction() {
                 </p>
               </div>
 
-              <div className="report-confidence-row">
-                <span>Mean Calibrated Disease Probability:</span>
-                <span className="report-confidence-val">
-                  {formatProb(predictionData.consensus_probability)} (Outcome confidence: {predictionData.confidence || "—"})
-                </span>
+              <div className="mt-3 p-3 bg-light border rounded-3 small">
+                <div className="fw-semibold text-dark mb-1">Classification Rule</div>
+                <div className="text-muted">
+                  {predictionData.classification_rule ||
+                    "Safety-first OR consensus: High Risk is flagged if either KNN or SVM predicts Heart Disease (P(Disease) >= 50%); Low Risk requires both models to predict No Heart Disease."}
+                </div>
               </div>
 
               <p className="small text-muted mt-2 mb-0">

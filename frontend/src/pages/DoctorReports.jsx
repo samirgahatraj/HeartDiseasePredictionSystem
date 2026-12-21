@@ -338,8 +338,8 @@ function DoctorReports() {
                   </div>
                   <div className="text-muted" style={{ fontSize: "11px" }}>
                     {formatProb(p.knn_probability)
-                      ? `P(Disease): ${formatProb(p.knn_probability)}`
-                      : "Manhattan weighted proximity"}
+                      ? `Calibrated P(Disease): ${formatProb(p.knn_probability)}`
+                      : "Legacy record (pre-calibration)"}
                   </div>
                 </div>
               </div>
@@ -352,8 +352,8 @@ function DoctorReports() {
                   </div>
                   <div className="text-muted" style={{ fontSize: "11px" }}>
                     {formatProb(p.svm_probability)
-                      ? `P(Disease): ${formatProb(p.svm_probability)}`
-                      : "RBF kernel hyperplane"}
+                      ? `Calibrated P(Disease): ${formatProb(p.svm_probability)}`
+                      : "Legacy record (pre-calibration)"}
                   </div>
                 </div>
               </div>
@@ -369,9 +369,7 @@ function DoctorReports() {
                     {isHighRisk ? "HIGH RISK" : "LOW RISK"}
                   </div>
                   <div className="text-muted" style={{ fontSize: "11px" }}>
-                    {formatProb(p.consensus_probability)
-                      ? `Mean P(Disease): ${formatProb(p.consensus_probability)}`
-                      : "Safety consensus rule"}
+                    OR Rule: High Risk if KNN or SVM detects disease
                   </div>
                 </div>
               </div>

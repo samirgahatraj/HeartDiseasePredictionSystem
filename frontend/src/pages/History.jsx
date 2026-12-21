@@ -181,7 +181,7 @@ function History() {
                       <th>Vitals (BP/Chol/HR)</th>
                       <th>KNN Model</th>
                       <th>SVM Model</th>
-                      <th>Calibrated Prob. / Confidence</th>
+                      <th>Calibrated P(Disease)</th>
                       <th>Final Result</th>
                     </tr>
                   </thead>
@@ -190,10 +190,12 @@ function History() {
                       const isHigh = (item.prediction || "")
                         .toLowerCase()
                         .includes("high");
-                      const probLabel =
-                        typeof item.consensus_probability === "number"
-                          ? `${(item.consensus_probability * 100).toFixed(1)}% risk`
-                          : item.confidence || "—";
+                      const hasCalibrated =
+                        typeof item.knn_probability === "number" &&
+                        typeof item.svm_probability === "number";
+                      const probLabel = hasCalibrated
+                        ? `KNN: ${(item.knn_probability * 100).toFixed(1)}% · SVM: ${(item.svm_probability * 100).toFixed(1)}%`
+                        : "Legacy (pre-calibration)";
 
                       return (
                         <tr key={item.id}>

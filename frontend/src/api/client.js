@@ -1,6 +1,11 @@
 import axios from "axios";
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:5000").replace(/\/+$/, "");
+const rawApiUrl = import.meta.env.VITE_API_URL;
+const API_BASE_URL = (
+  rawApiUrl === undefined ? "http://127.0.0.1:5000" : rawApiUrl
+)
+  .trim()
+  .replace(/\/+$/, "");
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,

@@ -23,6 +23,8 @@ function Login() {
     if (errorMessage) setErrorMessage("");
   };
 
+  const demoAutofillEnabled = import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === "true";
+
   const handleQuickFill = () => {
     if (role === "doctor") {
       setForm({
@@ -237,25 +239,27 @@ function Login() {
           </button>
         </form>
 
-        <div className="demo-credentials-box">
-          <div>
-            <span>Demo: </span>
-            <strong>
-              {role === "doctor"
-                ? "dr.samir@cardio.org"
-                : role === "admin"
-                ? "admin@cardio.org"
-                : "samir@gmail.com"}
-            </strong>
+        {demoAutofillEnabled && (
+          <div className="demo-credentials-box">
+            <div>
+              <span>Demo: </span>
+              <strong>
+                {role === "doctor"
+                  ? "dr.samir@cardio.org"
+                  : role === "admin"
+                  ? "admin@cardio.org"
+                  : "samir@gmail.com"}
+              </strong>
+            </div>
+            <button
+              type="button"
+              className="btn-quick-fill"
+              onClick={handleQuickFill}
+            >
+              Autofill
+            </button>
           </div>
-          <button
-            type="button"
-            className="btn-quick-fill"
-            onClick={handleQuickFill}
-          >
-            Autofill
-          </button>
-        </div>
+        )}
 
         <div className="text-center mt-3 pt-3 border-top">
           {role === "doctor" ? (

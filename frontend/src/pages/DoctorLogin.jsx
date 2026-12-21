@@ -18,6 +18,8 @@ function DoctorLogin() {
     if (errorMsg) setErrorMsg("");
   };
 
+  const demoAutofillEnabled = import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === "true";
+
   const handleQuickFill = () => {
     setForm({
       identifier: "dr.samir@cardio.org",
@@ -130,19 +132,21 @@ function DoctorLogin() {
           </button>
         </form>
 
-        <div className="demo-credentials-box">
-          <div>
-            <span>Demo: </span>
-            <strong>dr.samir@cardio.org</strong>
+        {demoAutofillEnabled && (
+          <div className="demo-credentials-box">
+            <div>
+              <span>Demo: </span>
+              <strong>dr.samir@cardio.org</strong>
+            </div>
+            <button
+              type="button"
+              className="btn-quick-fill"
+              onClick={handleQuickFill}
+            >
+              Autofill
+            </button>
           </div>
-          <button
-            type="button"
-            className="btn-quick-fill"
-            onClick={handleQuickFill}
-          >
-            Autofill
-          </button>
-        </div>
+        )}
 
         <div className="text-center mt-3 pt-3 border-top">
           <div className="text-muted small mb-2">

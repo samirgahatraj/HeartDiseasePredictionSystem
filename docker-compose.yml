@@ -25,30 +25,43 @@ services:
       mysql:
         condition: service_healthy
     environment:
+      APP_ENV: ${APP_ENV:-production}
       DB_HOST: mysql
       DB_PORT: "3306"
       DB_USER: ${DB_USER:-root}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       DB_NAME: ${DB_NAME:-heart_disease_db}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_SSL_CA: ${DB_SSL_CA:-}
+      DB_SSL_VERIFY_IDENTITY: ${DB_SSL_VERIFY_IDENTITY:-false}
       AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?Set AUTH_SECRET_KEY in .env}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       FLASK_DEBUG: "false"
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      FORCE_HTTPS: ${FORCE_HTTPS:-false}
       RATELIMIT_ENABLED: ${RATELIMIT_ENABLED:-true}
-      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@cardio.org}
+      SEED_DEMO_ACCOUNTS: "false"
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
     ports:
       - "5000:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:5000}
+        VITE_API_URL: ${VITE_API_URL:-}
+        VITE_ENABLE_DEMO_AUTOFILL: ${VITE_ENABLE_DEMO_AUTOFILL:-false}
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "5173:80"
 

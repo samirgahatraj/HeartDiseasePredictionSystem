@@ -5,8 +5,10 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
-ARG VITE_API_URL=http://localhost:5000
-ENV VITE_API_URL=$VITE_API_URL
+ARG VITE_API_URL=
+ARG VITE_ENABLE_DEMO_AUTOFILL=false
+ENV VITE_API_URL=$VITE_API_URL \
+    VITE_ENABLE_DEMO_AUTOFILL=$VITE_ENABLE_DEMO_AUTOFILL
 RUN npm run build
 
 FROM nginx:alpine
