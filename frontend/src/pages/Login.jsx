@@ -76,7 +76,7 @@ function Login() {
 
         navigate("/doctor/dashboard");
       } else if (role === "admin") {
-        const response = await apiClient.post("/login", {
+        const response = await apiClient.post("/api/login", {
           email: form.email,
           password: form.password,
           role: "admin"
@@ -91,7 +91,7 @@ function Login() {
 
         navigate("/admin/dashboard");
       } else {
-        const response = await apiClient.post("/login", {
+        const response = await apiClient.post("/api/login", {
           email: form.email,
           password: form.password,
           role: "patient"

@@ -22,6 +22,7 @@ feedback = Blueprint("feedback", __name__)
 
 
 @feedback.route("/feedback", methods=["POST"])
+@feedback.route("/api/feedback", methods=["POST"])
 @require_role("patient")
 def submit_feedback():
     """Submit patient feedback strictly under the authenticated patient's identity."""
@@ -66,6 +67,7 @@ def submit_feedback():
 
 
 @feedback.route("/feedback/<int:user_id>", methods=["GET"])
+@feedback.route("/api/feedback/<int:user_id>", methods=["GET"])
 @require_auth
 def get_user_feedback(user_id: int):
     """Fetch feedback history with strict patient/doctor/admin RBAC checks."""

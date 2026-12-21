@@ -123,6 +123,7 @@ def create_app(run_db_init: bool = True) -> Flask:
     flask_app.register_blueprint(admin_bp)
 
     @flask_app.route("/health", methods=["GET"])
+    @flask_app.route("/api/health", methods=["GET"])
     def health():
         return jsonify({"status": "ok"}), 200
 
@@ -133,6 +134,7 @@ def create_app(run_db_init: bool = True) -> Flask:
         return jsonify(flask_app.extensions["eval_metrics"]), 200
 
     @flask_app.route("/predict", methods=["POST"])
+    @flask_app.route("/api/predict", methods=["POST"])
     @require_role("patient", "doctor")
     def predict():
         """Validate 13 clinical features, run calibrated KNN+SVM pipelines, and save record."""
@@ -251,6 +253,7 @@ def create_app(run_db_init: bool = True) -> Flask:
             return jsonify({"error": "Something went wrong. Please try again later."}), 500
 
     @flask_app.route("/history/<int:user_id>", methods=["GET"])
+    @flask_app.route("/api/history/<int:user_id>", methods=["GET"])
     @require_auth
     def history(user_id: int):
         """Return prediction history with calibrated individual probabilities (legacy confidence omitted)."""

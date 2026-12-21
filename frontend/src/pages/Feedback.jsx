@@ -23,7 +23,7 @@ function Feedback() {
 
   const loadHistory = useCallback(async () => {
     if (!userId) return;
-    const res = await apiClient.get(`/feedback/${userId}`);
+    const res = await apiClient.get(`/api/feedback/${userId}`);
     if (Array.isArray(res.data)) {
       setHistory(res.data);
     }
@@ -33,7 +33,7 @@ function Feedback() {
     if (!userId) return;
     let cancelled = false;
     apiClient
-      .get(`/feedback/${userId}`)
+      .get(`/api/feedback/${userId}`)
       .then((res) => {
         if (!cancelled && Array.isArray(res.data)) {
           setHistory(res.data);
@@ -64,7 +64,7 @@ function Feedback() {
     setStatus(null);
 
     try {
-      const res = await apiClient.post("/feedback", {
+      const res = await apiClient.post("/api/feedback", {
         rating: rating,
         message: message.trim()
       });

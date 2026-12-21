@@ -42,7 +42,7 @@ function Register() {
     setSuccessMsg("");
 
     try {
-      const response = await apiClient.post("/register", {
+      const response = await apiClient.post("/api/register", {
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password

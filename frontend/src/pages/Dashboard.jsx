@@ -18,7 +18,7 @@ function Dashboard() {
 
     const fetchRecentHistory = async () => {
       try {
-        const response = await apiClient.get(`/history/${userId}`);
+        const response = await apiClient.get(`/api/history/${userId}`);
         if (!cancelled && Array.isArray(response.data)) {
           setHistory(response.data);
         }

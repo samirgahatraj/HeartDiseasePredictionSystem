@@ -90,7 +90,7 @@ function Prediction() {
     setLoading(true);
 
     try {
-      const response = await apiClient.post("/predict", form);
+      const response = await apiClient.post("/api/predict", form);
 
       if (response.data && response.data.error) {
         setErrorMsg(response.data.error);

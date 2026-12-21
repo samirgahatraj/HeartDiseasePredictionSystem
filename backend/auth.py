@@ -21,6 +21,7 @@ auth = Blueprint("auth", __name__)
 
 
 @auth.route("/register", methods=["POST"])
+@auth.route("/api/register", methods=["POST"])
 def register():
     """Public registration endpoint: strictly restricted to patient accounts."""
     try:
@@ -84,6 +85,7 @@ def register():
 
 
 @auth.route("/login", methods=["POST"])
+@auth.route("/api/login", methods=["POST"])
 @limiter.limit("10 per minute")
 def login():
     """Authenticate a patient, doctor, or admin and issue a signed JWT."""

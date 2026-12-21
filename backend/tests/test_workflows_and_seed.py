@@ -146,3 +146,31 @@ def test_admin_assignment_and_doctor_workflow(client, seeded_tokens):
 
     assert client.delete(f"/api/admin/assignments/{assign_id}", headers=adm_headers).status_code == 200
     assert client.get(f"/api/doctor/patients/{p2_id}", headers=d2_headers).status_code == 403
+
+
+def test_api_prefixed_routes_mirror_core_endpoints(client, seeded_tokens):
+    """Verify /api/* prefixed routes used behind Nginx SPA reverse proxy."""
+    assert client.get("/api/health").status_code == 200
+    p1_headers = seeded_tokens["patient1"]["headers"]
+    p1_id = seeded_tokens["patient1"]["id"]
+
+    r_pred = client.post(
+        "/api/predict",
+        headers=p1_headers,
+        json={
+            "age": 54, "sex": 1, "cp": 2, "trestbps": 130, "chol": 240,
+            "fbs": 0, "restecg": 0, "thalach": 155, "exang": 0,
+            "oldpeak": 1.0, "slope": 2, "ca": 0, "thal": 2,
+        },
+    )
+    assert r_pred.status_code == 200
+    assert client.get(f"/api/history/{p1_id}", headers=p1_headers).status_code == 200
+    assert (
+        client.post(
+            "/api/feedback",
+            headers=p1_headers,
+            json={"message": "API prefix test.", "rating": 4},
+        ).status_code
+        == 201
+    )
+    assert client.get(f"/api/feedback/{p1_id}", headers=p1_headers).status_code == 200

@@ -90,29 +90,32 @@ jobs:
   docker-compose-verify:
     name: Docker Compose Fresh Install & 3-Role E2E Verification
     runs-on: ubuntu-latest
+    env:
+      APP_ENV: production
+      DB_PASSWORD: ci_docker_mysql_password
+      DB_NAME: heart_disease_db
+      AUTH_SECRET_KEY: ci-docker-compose-secret-key-at-least-32-chars
+      CORS_ORIGINS: http://localhost:5173
+      SEED_ADMIN_EMAIL: prod.admin@clinic.org
+      SEED_ADMIN_PASSWORD: ProdAdminStrongPass!2026
+      VITE_API_URL: ""
+      VITE_ENABLE_DEMO_AUTOFILL: "false"
+      FRONTEND_PORT: "5173"
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       - name: Start fresh Docker Compose stack (production mode, demo disabled)
-        env:
-          APP_ENV: production
-          DB_PASSWORD: ci_docker_mysql_password
-          DB_NAME: heart_disease_db
-          AUTH_SECRET_KEY: ci-docker-compose-secret-key-at-least-32-chars
-          CORS_ORIGINS: http://localhost:5173
-          SEED_ADMIN_EMAIL: admin@cardio.org
-          SEED_ADMIN_PASSWORD: AdminDockerPass123!
-          VITE_API_URL: ""
-          VITE_ENABLE_DEMO_AUTOFILL: "false"
         run: |
           docker compose up -d --build --wait
           docker compose ps
 
-      - name: Verify all 3 roles and security via Nginx reverse proxy
+      - name: Verify SPA routing, private DB/API ports, security, and 3-role workflows
         run: |
           python3 - <<'EOF'
           import json
+          import socket
           import urllib.error
           import urllib.request
 
@@ -128,29 +131,52 @@ jobs:
                   with urllib.request.urlopen(r, timeout=10) as resp:
                       ct = resp.headers.get("Content-Type", "")
                       raw = resp.read().decode()
-                      return resp.status, (json.loads(raw) if "json" in ct else raw)
+                      return resp.status, ct, (json.loads(raw) if "json" in ct else raw)
               except urllib.error.HTTPError as e:
-                  return e.code, json.loads(e.read().decode())
+                  ct = e.headers.get("Content-Type", "")
+                  raw = e.read().decode()
+                  return e.code, ct, (json.loads(raw) if "json" in ct else raw)
 
-          # 1. Frontend & backend health via Nginx
-          st, _ = req("/")
-          assert st == 200
-          st, h = req("/health")
+          # 1. Verify MySQL (3306) and Flask (5000) are NOT publicly exposed on host
+          for private_port in (3306, 5000):
+              s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+              s.settimeout(1.5)
+              rc = s.connect_ex(("127.0.0.1", private_port))
+              s.close()
+              assert rc != 0, f"Port {private_port} must not be publicly exposed!"
+
+          # 2. Verify SPA direct navigation / refresh routes serve React index.html
+          for spa_route in ("/", "/register", "/history", "/feedback", "/prediction", "/dashboard", "/doctor/dashboard", "/admin/dashboard"):
+              st, ct, body = req(spa_route)
+              assert st == 200, f"SPA route {spa_route} returned {st}"
+              assert "text/html" in ct and '<div id="root">' in body, f"SPA route {spa_route} did not return HTML"
+
+          # 3. Verify health via Nginx
+          st, _, h = req("/api/health")
           assert st == 200 and h["status"] == "ok"
 
-          # 2. Verify demo accounts do NOT exist in fresh production install
-          st, _ = req("/login", "POST", {"email": "samir@gmail.com", "password": "Patient@123", "role": "patient"})
-          assert st == 401, f"Demo patient should not exist in prod: {st}"
-          st, _ = req("/api/doctor/login", "POST", {"email": "dr.samir@cardio.org", "password": "doctorPassword123"})
-          assert st == 401, f"Demo doctor should not exist in prod: {st}"
+          # 4. Verify old demo & previously exposed credentials are NOT active in production
+          old_creds = [
+              ("/api/login", {"email": "samir@gmail.com", "password": "Patient@123", "role": "patient"}),
+              ("/api/login", {"email": "samir@gmail.com", "password": "12345", "role": "patient"}),
+              ("/api/doctor/login", {"email": "dr.samir@cardio.org", "password": "doctorPassword123"}),
+              ("/api/login", {"email": "admin@cardio.org", "password": "adminPassword123", "role": "admin"}),
+          ]
+          for path, payload in old_creds:
+              st, _, _ = req(path, "POST", payload)
+              assert st == 401, f"Old credential {payload['email']} should be rejected with 401, got {st}"
 
-          # 3. Admin login with env-configured credentials
-          st, adm = req("/login", "POST", {"email": "admin@cardio.org", "password": "AdminDockerPass123!", "role": "admin"})
+          # 5. Admin login with env-configured production credentials
+          st, _, adm = req("/api/login", "POST", {
+              "email": "prod.admin@clinic.org",
+              "password": "ProdAdminStrongPass!2026",
+              "role": "admin",
+          })
           assert st == 200, adm
           adm_tok = adm["token"]
 
-          # 4. Admin provisions doctor
-          st, doc_reg = req("/api/doctor/register", "POST", {
+          # 6. Admin provisions doctor
+          st, _, doc_reg = req("/api/doctor/register", "POST", {
               "doctor_id": "DOC-CI-01",
               "name": "Dr. CI Verify",
               "email": "dr.ci@cardio.org",
@@ -161,46 +187,65 @@ jobs:
           }, token=adm_tok)
           assert st == 201, doc_reg
 
-          # 5. Patient registers publicly
-          st, pat_reg = req("/register", "POST", {
-              "name": "CI Patient",
-              "email": "patient.ci@cardio.org",
+          # 7. Two patients register publicly (/api/register -> patient only)
+          st, _, pat1 = req("/api/register", "POST", {
+              "name": "CI Patient One",
+              "email": "patient1.ci@cardio.org",
               "password": "PatientCiPass123!",
           })
-          assert st == 201, pat_reg
-          pat_tok = pat_reg["token"]
-          pat_id = pat_reg["user_id"]
+          assert st == 201 and pat1["role"] == "patient", pat1
+          pat1_tok = pat1["token"]
+          pat1_id = pat1["user_id"]
 
-          # 6. Admin assigns patient to doctor
-          st, assign = req("/api/admin/assignments", "POST", {
+          st, _, pat2 = req("/api/register", "POST", {
+              "name": "CI Patient Two",
+              "email": "patient2.ci@cardio.org",
+              "password": "PatientCiPass123!",
+          })
+          assert st == 201 and pat2["role"] == "patient", pat2
+          pat2_id = pat2["user_id"]
+
+          # 8. Admin assigns ONLY Patient 1 to Doctor 1
+          st, _, assign = req("/api/admin/assignments", "POST", {
               "doctor_id": doc_reg["id"],
-              "patient_id": pat_id,
+              "patient_id": pat1_id,
           }, token=adm_tok)
           assert st == 201, assign
 
-          # 7. Patient runs calibrated prediction (no combined confidence returned)
-          st, pred = req("/predict", "POST", {
+          # 9. Patient 1 runs calibrated prediction, views history, submits feedback
+          st, _, pred = req("/api/predict", "POST", {
               "age": 67, "sex": 1, "cp": 0, "trestbps": 160, "chol": 286,
               "fbs": 0, "restecg": 0, "thalach": 108, "exang": 1,
               "oldpeak": 2.5, "slope": 1, "ca": 2, "thal": 3,
-          }, token=pat_tok)
+          }, token=pat1_tok)
           assert st == 200, pred
           assert "confidence" not in pred and "consensus_probability" not in pred
           assert 0.0 <= pred["knn_probability"] <= 1.0
           assert 0.0 <= pred["svm_probability"] <= 1.0
           assert "classification_rule" in pred
 
-          # 8. Doctor logs in and reads assigned patient report & adds clinical note
-          st, doc_login = req("/api/doctor/login", "POST", {"email": "dr.ci@cardio.org", "password": "DoctorCiPass123!"})
+          st, _, hist = req(f"/api/history/{pat1_id}", token=pat1_tok)
+          assert st == 200 and len(hist) == 1
+          st, _, fb = req("/api/feedback", "POST", {"message": "Verified via Docker Nginx.", "rating": 5}, token=pat1_tok)
+          assert st == 201, fb
+
+          # 10. Doctor logs in, accesses assigned Patient 1, denied unassigned Patient 2
+          st, _, doc_login = req("/api/doctor/login", "POST", {
+              "email": "dr.ci@cardio.org",
+              "password": "DoctorCiPass123!",
+          })
           assert st == 200, doc_login
           doc_tok = doc_login["token"]
-          st, _ = req(f"/api/doctor/patients/{pat_id}", token=doc_tok)
+
+          st, _, _ = req(f"/api/doctor/patients/{pat1_id}", token=doc_tok)
           assert st == 200
-          st, _ = req("/api/doctor/notes", "POST", {"patient_id": pat_id, "notes": "Docker Compose CI check."}, token=doc_tok)
+          st, _, _ = req(f"/api/doctor/patients/{pat2_id}", token=doc_tok)
+          assert st == 403
+          st, _, _ = req("/api/doctor/notes", "POST", {"patient_id": pat1_id, "notes": "Docker Compose CI check."}, token=doc_tok)
           assert st == 201
-          st, _ = req(f"/api/doctor/reports/{pred['id']}", token=doc_tok)
+          st, _, _ = req(f"/api/doctor/reports/{pred['id']}", token=doc_tok)
           assert st == 200
-          print("Docker Compose 3-role E2E verification PASSED!")
+          print("Docker Compose fresh install, SPA routing, private ports, and 3-role E2E PASSED!")
           EOF
 
       - name: Tear down Docker Compose stack
