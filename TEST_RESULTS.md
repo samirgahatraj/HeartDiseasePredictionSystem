@@ -1,15 +1,35 @@
 # Automated & Verification Test Results
 
 **Branch:** `main`  
-**Verification Date:** 2026-12-21
+**Verified Commit (All 3 CI Jobs Passing):** `f6bf5ad0a012e14ab0b92fc179ce23af9a677e84`  
+**GitHub Actions Run:** [Run #50735344510](https://github.com/samirgahatraj/HeartDiseasePredictionSystem/actions/runs/50735344510) (`completed` — `success`)
 
 ---
 
-## 1. Backend Automated Test Suite (`pytest`)
+## 1. GitHub Actions CI Verification (All 3 Jobs Passing)
+
+Run [50735344510](https://github.com/samirgahatraj/HeartDiseasePredictionSystem/actions/runs/50735344510) executed cleanly on `ubuntu-latest` using Node 24-compatible `v7` actions (`actions/checkout@v7`, `actions/setup-node@v7`, `actions/setup-python@v7`):
+
+| Job | Job ID | Status | Outcome |
+|---|---|---:|---|
+| **Frontend Lint, Build & Audit** | `156558278562` | `completed` | `success` |
+| **Backend Pytest & ML Verification** | `156558278436` | `completed` | `success` |
+| **Docker Compose Fresh Install & 3-Role E2E Verification** | `156558278655` | `completed` | `success` |
+
+### Verified inside `docker-compose-verify` (`ubuntu-latest`)
+- **Job-level Compose env scoping:** All required variables (`DB_PASSWORD`, `AUTH_SECRET_KEY`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `CORS_ORIGINS`, etc.) remained available across startup, verification, and `docker compose down -v` teardown.
+- **Private DB/API ports:** Verified `127.0.0.1:3306` (MySQL) and `127.0.0.1:5000` (Flask) are NOT publicly exposed; only Nginx (`5173 -> 80`) is published.
+- **Nginx SPA & `/api/*` routing:** Direct `GET` requests to `/`, `/register`, `/history`, `/feedback`, `/prediction`, `/dashboard`, `/doctor/dashboard`, and `/admin/dashboard` all returned `200` (`text/html`, React `index.html`), while `/api/health` and `/api/*` proxied to Flask.
+- **Production DB isolation:** Verified old/exposed credentials (`samir@gmail.com` with `Patient@123` or `12345`, `dr.samir@cardio.org` with `doctorPassword123`, `admin@cardio.org` with `adminPassword123`) all returned `401`.
+- **3-Role E2E workflow:** Authenticated env-configured production admin → provisioned doctor → registered two patients publicly → assigned Patient 1 to Doctor → Patient 1 submitted calibrated prediction, read history, and posted feedback → Doctor accessed assigned Patient 1, was denied unassigned Patient 2 (`403`), recorded clinical note, and retrieved diagnostic report.
+
+---
+
+## 2. Backend Automated Test Suite (`pytest`)
 
 **Command:** `Set-Location backend; ..\venv\Scripts\pytest.exe`  
 **Environment:** Python `3.14.7`, pytest `9.2.0`, isolated test MySQL database `heart_disease_test_db` bootstrapped directly from pure-DDL [database.sql](database/database.sql).  
-**Result:** **27 passed in 5.77s** (0 failed, 0 skipped).
+**Result:** **28 passed in 6.10s** (0 failed, 0 skipped).
 
 | Test File | Test Case | Outcome |
 |---|---|---|
@@ -40,20 +60,21 @@
 | `tests/test_workflows_and_seed.py` | `test_patient_prediction_history_and_feedback_workflow` | PASSED |
 | `tests/test_workflows_and_seed.py` | `test_legacy_record_hides_fabricated_confidence` | PASSED |
 | `tests/test_workflows_and_seed.py` | `test_admin_assignment_and_doctor_workflow` | PASSED |
+| `tests/test_workflows_and_seed.py` | `test_api_prefixed_routes_mirror_core_endpoints` | PASSED |
 
 ---
 
-## 2. Frontend Quality, Build & Dependency Audit
+## 3. Frontend Quality, Build & Dependency Audit
 
 | Check | Command | Observed Result |
 |---|---|---|
 | **ESLint** | `npm run lint` (`eslint .`) | **Passed** — 0 errors, 0 warnings |
-| **Production Build** | `npm run build` (`vite build`) | **Passed** — 102 modules transformed cleanly |
+| **Production Build** | `npm run build` (`vite build`) | **Passed** — 102 modules transformed cleanly (`406ms`) |
 | **Dependency Audit** | `npm audit --audit-level=high` | **Passed** — **0 vulnerabilities** |
 
 ---
 
-## 3. Headless Browser End-to-End Verification & Screenshots (Playwright + Edge)
+## 4. Headless Browser End-to-End Verification & Screenshots (Playwright + Edge)
 
 Executed end-to-end against live Vite frontend (`http://localhost:5173`) and Flask backend (`http://127.0.0.1:5000`) backed by MySQL:
 - **Console errors:** `[]` (0 errors)
@@ -74,7 +95,7 @@ Captured screenshots in `docs/screenshots/`:
 
 ---
 
-## 4. Remaining Environment / Approval Blocks (Recorded Honestly)
+## 5. External Deployment Status
 
-1. **Local Docker Compose Execution:** `docker` is not installed on this Windows workstation (`docker not installed`), so `docker compose up --build` could not be run locally. An automated `docker-compose-verify` job has been added to [.github/workflows/ci.yml](.github/workflows/ci.yml) to verify a fresh production-mode Docker Compose installation and all 3 user roles on GitHub Actions `ubuntu-latest` runners upon push.
-2. **External Cloud Deployment:** Not yet executed — awaiting user approval and target deployment platform/credentials (e.g., Render, Railway, Fly.io, or VPS).
+- External deployment artifacts ([render.yaml](render.yaml), [DEPLOY.md](DEPLOY.md), [docker-compose.yml](docker-compose.yml)) are prepared and ready.
+- External cloud deployment has **not** been executed yet — awaiting user approval and target hosting platform/credentials.
