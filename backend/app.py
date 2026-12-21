@@ -3,16 +3,16 @@
 import json
 import logging
 import os
-from pathlib import Path
 
 import joblib
 import pandas as pd
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, redirect, request
 from flask_cors import CORS
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from admin import admin_bp, seed_default_admin
 from auth import auth
-from config import BASE_DIR, get_auth_secret, get_cors_origins, get_db_config
+from config import BASE_DIR, get_auth_secret, get_cors_origins, get_db_config, is_production
 from database import ensure_schema_migrations, get_db_cursor
 from doctor import doctor_bp
 from feedback import feedback
@@ -35,6 +35,12 @@ ARTIFACTS_DIR = BASE_DIR / "ml_model" / "artifacts"
 KNN_PIPELINE_PATH = ARTIFACTS_DIR / "knn_pipeline.joblib"
 SVM_PIPELINE_PATH = ARTIFACTS_DIR / "svm_pipeline.joblib"
 METRICS_PATH = ARTIFACTS_DIR / "evaluation_metrics.json"
+
+OR_RULE_EXPLANATION = (
+    "Safety-first OR consensus: High Risk is flagged if either the calibrated KNN model "
+    "or the calibrated SVM model predicts Heart Disease (P(Disease) >= 0.50); "
+    "Low Risk requires both models to predict No Heart Disease."
+)
 
 
 def _load_ml_artifacts() -> tuple:
@@ -59,15 +65,27 @@ def create_app(run_db_init: bool = True) -> Flask:
     # Fail fast on startup if required secrets or DB config are missing
     get_auth_secret()
     get_db_config()
+    cors_origins = get_cors_origins()
 
     flask_app = Flask(__name__)
     flask_app.config["RATELIMIT_ENABLED"] = (
         os.environ.get("RATELIMIT_ENABLED", "true").strip().lower() != "false"
     )
 
+    trust_proxy = os.environ.get(
+        "TRUST_PROXY",
+        "true" if is_production() else "false",
+    ).strip().lower() == "true"
+    if trust_proxy:
+        flask_app.wsgi_app = ProxyFix(
+            flask_app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1
+        )
+
+    force_https = os.environ.get("FORCE_HTTPS", "false").strip().lower() == "true"
+
     CORS(
         flask_app,
-        resources={r"/*": {"origins": get_cors_origins()}},
+        resources={r"/*": {"origins": cors_origins}},
         supports_credentials=False,
     )
     limiter.init_app(flask_app)
@@ -80,6 +98,23 @@ def create_app(run_db_init: bool = True) -> Flask:
     flask_app.extensions["knn_pipeline"] = knn_pipeline
     flask_app.extensions["svm_pipeline"] = svm_pipeline
     flask_app.extensions["eval_metrics"] = eval_metrics
+
+    @flask_app.before_request
+    def enforce_https_if_configured():
+        if force_https and not request.is_secure and request.path != "/health":
+            https_url = request.url.replace("http://", "https://", 1)
+            return redirect(https_url, code=301)
+
+    @flask_app.after_request
+    def attach_security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if force_https or request.is_secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+        return response
 
     # Register blueprints
     flask_app.register_blueprint(auth)
@@ -107,7 +142,6 @@ def create_app(run_db_init: bool = True) -> Flask:
             role = auth_user.get("role")
             auth_uid = int(auth_user["user_id"])
 
-            # Determine owning patient_id strictly from verified auth context
             if role == "patient":
                 if "user_id" in data and data.get("user_id") not in (None, ""):
                     supplied_uid = validate_positive_int(data.get("user_id"), "user_id")
@@ -118,7 +152,6 @@ def create_app(run_db_init: bool = True) -> Flask:
                         }), 403
                 patient_id = auth_uid
             else:
-                # Doctor screening an assigned patient must specify patient_id
                 if "user_id" in data and data.get("user_id") not in (None, "") and "patient_id" not in data:
                     candidate_pid = validate_positive_int(data.get("user_id"), "user_id")
                 else:
@@ -155,19 +188,10 @@ def create_app(run_db_init: bool = True) -> Flask:
 
             knn_disease_prob = round(float(knn_pipe.predict_proba(patient_df)[0][knn_disease_idx]), 4)
             svm_disease_prob = round(float(svm_pipe.predict_proba(patient_df)[0][svm_disease_idx]), 4)
-            consensus_disease_prob = round(0.5 * (knn_disease_prob + svm_disease_prob), 4)
 
             knn_result = "Heart Disease" if knn_raw == 0 else "No Heart Disease"
             svm_result = "Heart Disease" if svm_raw == 0 else "No Heart Disease"
             final_result = "High Risk" if (knn_raw == 0 or svm_raw == 0) else "Low Risk"
-
-            # Unclamped calibrated confidence aligned with the consensus prediction
-            outcome_prob = (
-                consensus_disease_prob
-                if final_result == "High Risk"
-                else (1.0 - consensus_disease_prob)
-            )
-            confidence_str = f"{round(outcome_prob * 100, 1)}%"
 
             with get_db_cursor(commit=True) as cursor:
                 cursor.execute(
@@ -179,7 +203,7 @@ def create_app(run_db_init: bool = True) -> Flask:
                         knn_prediction, svm_prediction, prediction,
                         knn_probability, svm_probability, consensus_probability, confidence
                     )
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NULL,NULL)
                     """,
                     (
                         patient_id,
@@ -201,8 +225,6 @@ def create_app(run_db_init: bool = True) -> Flask:
                         final_result,
                         knn_disease_prob,
                         svm_disease_prob,
-                        consensus_disease_prob,
-                        confidence_str,
                     ),
                 )
                 pred_id = cursor.lastrowid
@@ -212,12 +234,11 @@ def create_app(run_db_init: bool = True) -> Flask:
                 "user_id": patient_id,
                 "knn_prediction": knn_result,
                 "svm_prediction": svm_result,
-                "final_prediction": final_result,
-                "prediction": final_result,
                 "knn_probability": knn_disease_prob,
                 "svm_probability": svm_disease_prob,
-                "consensus_probability": consensus_disease_prob,
-                "confidence": confidence_str,
+                "final_prediction": final_result,
+                "prediction": final_result,
+                "classification_rule": OR_RULE_EXPLANATION,
                 "disclaimer": "Screening aid only, not a medical diagnosis.",
                 "message": "Prediction calculated successfully",
                 "saved": True,
@@ -232,7 +253,7 @@ def create_app(run_db_init: bool = True) -> Flask:
     @flask_app.route("/history/<int:user_id>", methods=["GET"])
     @require_auth
     def history(user_id: int):
-        """Return prediction history with patient ownership and doctor assignment checks."""
+        """Return prediction history with calibrated individual probabilities (legacy confidence omitted)."""
         try:
             auth_user = request.user
             role = auth_user.get("role")
@@ -256,8 +277,7 @@ def create_app(run_db_init: bool = True) -> Flask:
                     SELECT
                         id, age, sex, cp, trestbps, chol, thalach,
                         knn_prediction, svm_prediction, prediction,
-                        knn_probability, svm_probability, consensus_probability,
-                        confidence, created_at
+                        knn_probability, svm_probability, created_at
                     FROM predictions
                     WHERE user_id = %s
                     ORDER BY created_at DESC
@@ -265,6 +285,11 @@ def create_app(run_db_init: bool = True) -> Flask:
                     (user_id,),
                 )
                 records = cursor.fetchall()
+
+            for rec in records:
+                rec["is_legacy_record"] = (
+                    rec.get("knn_probability") is None or rec.get("svm_probability") is None
+                )
 
             return jsonify(records), 200
 

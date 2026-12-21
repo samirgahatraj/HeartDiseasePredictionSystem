@@ -23,32 +23,44 @@ def _get_pool() -> pooling.MySQLConnectionPool:
     """Lazily create or refresh the MySQL connection pool from env config."""
     global _pool, _pool_signature
     cfg = get_db_config()
-    sig = (cfg["host"], cfg["port"], cfg["user"], cfg["database"], cfg["pool_size"])
+    sig = (
+        cfg["host"],
+        cfg["port"],
+        cfg["user"],
+        cfg["database"],
+        cfg["pool_size"],
+        cfg.get("ssl_ca", ""),
+    )
 
     if _pool is None or _pool_signature != sig:
-        _pool = pooling.MySQLConnectionPool(
-            pool_name="cardio_pool",
-            pool_size=cfg["pool_size"],
-            pool_reset_session=True,
-            host=cfg["host"],
-            port=cfg["port"],
-            user=cfg["user"],
-            password=cfg["password"],
-            database=cfg["database"],
-            autocommit=False,
-        )
+        pool_kwargs = {
+            "pool_name": "cardio_pool",
+            "pool_size": cfg["pool_size"],
+            "pool_reset_session": True,
+            "host": cfg["host"],
+            "port": cfg["port"],
+            "user": cfg["user"],
+            "password": cfg["password"],
+            "database": cfg["database"],
+            "connection_timeout": cfg["connection_timeout"],
+            "autocommit": False,
+        }
+        if "ssl_ca" in cfg:
+            pool_kwargs["ssl_ca"] = cfg["ssl_ca"]
+            pool_kwargs["ssl_verify_identity"] = cfg.get("ssl_verify_identity", False)
+
+        _pool = pooling.MySQLConnectionPool(**pool_kwargs)
         _pool_signature = sig
     return _pool
 
 
 def get_connection():
-    """Obtain a pooled MySQL connection.
-
-    Callers should close the connection (or use `get_db_connection()` /
-    `get_db_cursor()`) so it is returned to the pool.
-    """
+    """Obtain a healthy pooled MySQL connection with automatic reconnect ping."""
     try:
-        return _get_pool().get_connection()
+        conn = _get_pool().get_connection()
+        if not conn.is_connected():
+            conn.reconnect(attempts=3, delay=1)
+        return conn
     except mysql.connector.Error as err:
         logger.error("Database connection error: %s", err.msg)
         raise

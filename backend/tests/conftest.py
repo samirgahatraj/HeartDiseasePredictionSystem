@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 load_dotenv(ROOT_DIR / ".env", override=False)
 
 TEST_DB_NAME = os.environ.get("TEST_DB_NAME", "heart_disease_test_db")
+os.environ["APP_ENV"] = "testing"
 os.environ["DB_NAME"] = TEST_DB_NAME
 os.environ.setdefault("DB_HOST", "localhost")
 os.environ.setdefault("DB_PORT", "3306")
@@ -26,6 +27,7 @@ os.environ.setdefault("AUTH_SECRET_KEY", "test-only-secret-key-at-least-32-chars
 os.environ["RATELIMIT_ENABLED"] = "true"
 os.environ["SEED_ADMIN_EMAIL"] = "admin@cardio.org"
 os.environ["SEED_ADMIN_PASSWORD"] = "adminPassword123"
+os.environ["SEED_DEMO_ACCOUNTS"] = "false"
 
 
 def _bootstrap_test_database() -> None:
@@ -92,13 +94,31 @@ def client(app):
 
 @pytest.fixture(scope="session")
 def seeded_tokens(app):
-    """Create additional test accounts (patient2, doctor2) and return auth headers."""
-    from database import get_db_cursor
-    from werkzeug.security import generate_password_hash
+    """Verify production init has no demo accounts, then seed test/demo accounts explicitly."""
+    from seed import seed_demo_data
 
     test_client = app.test_client()
 
-    # Login seeded admin (verifies fresh database.sql admin seed works!)
+    # Before explicit demo seeding, demo accounts must NOT exist
+    assert (
+        test_client.post(
+            "/login",
+            json={"email": "samir@gmail.com", "password": "Patient@123", "role": "patient"},
+        ).status_code
+        == 401
+    )
+    assert (
+        test_client.post(
+            "/api/doctor/login",
+            json={"email": "dr.samir@cardio.org", "password": "doctorPassword123"},
+        ).status_code
+        == 401
+    )
+
+    # Explicitly seed demo accounts in testing environment
+    seed_demo_data(force_demo=True)
+
+    # Login seeded admin (provisioned from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD)
     r_adm = test_client.post(
         "/login",
         json={"email": "admin@cardio.org", "password": "adminPassword123", "role": "admin"},

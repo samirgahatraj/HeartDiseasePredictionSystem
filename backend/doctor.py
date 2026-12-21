@@ -192,8 +192,7 @@ def dashboard_stats():
                         u.email AS patient_email,
                         p.age, p.sex, p.trestbps, p.chol, p.thalach,
                         p.knn_prediction, p.svm_prediction, p.prediction,
-                        p.knn_probability, p.svm_probability, p.consensus_probability,
-                        p.confidence, p.created_at
+                        p.knn_probability, p.svm_probability, p.created_at
                     FROM predictions p
                     JOIN doctor_patient_assignments dpa ON p.user_id = dpa.patient_id
                     LEFT JOIN users u ON p.user_id = u.id
@@ -237,8 +236,7 @@ def dashboard_stats():
                         u.email AS patient_email,
                         p.age, p.sex, p.trestbps, p.chol, p.thalach,
                         p.knn_prediction, p.svm_prediction, p.prediction,
-                        p.knn_probability, p.svm_probability, p.consensus_probability,
-                        p.confidence, p.created_at
+                        p.knn_probability, p.svm_probability, p.created_at
                     FROM predictions p
                     LEFT JOIN users u ON p.user_id = u.id
                     ORDER BY p.created_at DESC
@@ -343,8 +341,7 @@ def get_patient_details(patient_id: int):
                     id, age, sex, cp, trestbps, chol, fbs, restecg,
                     thalach, exang, oldpeak, slope, ca, thal,
                     knn_prediction, svm_prediction, prediction,
-                    knn_probability, svm_probability, consensus_probability,
-                    confidence, created_at
+                    knn_probability, svm_probability, created_at
                 FROM predictions
                 WHERE user_id = %s
                 ORDER BY created_at DESC
@@ -400,8 +397,7 @@ def get_predictions_monitoring():
             u.email AS patient_email,
             p.age, p.sex, p.cp, p.trestbps, p.chol, p.thalach,
             p.knn_prediction, p.svm_prediction, p.prediction,
-            p.knn_probability, p.svm_probability, p.consensus_probability,
-            p.confidence, p.created_at
+            p.knn_probability, p.svm_probability, p.created_at
         FROM predictions p
         LEFT JOIN users u ON p.user_id = u.id
         """
@@ -549,8 +545,7 @@ def get_prediction_report(prediction_id: int):
                     p.id, p.user_id, p.age, p.sex, p.cp, p.trestbps, p.chol, p.fbs, p.restecg,
                     p.thalach, p.exang, p.oldpeak, p.slope, p.ca, p.thal,
                     p.knn_prediction, p.svm_prediction, p.prediction,
-                    p.knn_probability, p.svm_probability, p.consensus_probability,
-                    p.confidence, p.created_at,
+                    p.knn_probability, p.svm_probability, p.created_at,
                     COALESCE(u.name, CONCAT('Patient #', p.user_id)) AS patient_name,
                     u.email AS patient_email,
                     u.created_at AS member_since
@@ -564,6 +559,11 @@ def get_prediction_report(prediction_id: int):
 
         if not prediction:
             return jsonify({"error": "Prediction record not found"}), 404
+
+        prediction["is_legacy_record"] = (
+            prediction.get("knn_probability") is None
+            or prediction.get("svm_probability") is None
+        )
 
         if auth_user.get("role") == "doctor":
             if not is_patient_assigned_to_doctor(auth_user.get("user_id"), prediction["user_id"]):

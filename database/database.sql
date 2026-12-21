@@ -1,5 +1,8 @@
--- Heart Disease Prediction System Database Schema
+-- Heart Disease Prediction System Production Database Schema
 -- Database: heart_disease_db
+-- Note: Schema DDL only. Do NOT place demo accounts or default credentials here.
+-- Use `backend/seed.py --init-admin` (with SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD env vars)
+-- to provision the initial administrator, and `--demo` only in non-production environments.
 
 CREATE DATABASE IF NOT EXISTS heart_disease_db;
 USE heart_disease_db;
@@ -40,7 +43,7 @@ CREATE TABLE IF NOT EXISTS doctor_patient_assignments (
     FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
 );
 
--- 4. Predictions Table (Dual-Model KNN + SVM records with calibrated probabilities)
+-- 4. Predictions Table (Dual-Model KNN + SVM records with calibrated individual probabilities)
 CREATE TABLE IF NOT EXISTS predictions (
     id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
@@ -88,34 +91,3 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
-
--- =========================================================
--- DEFAULT SEEDED DEMO ACCOUNTS (Werkzeug scrypt hashes)
--- =========================================================
-
--- Seed Default Clinic Administrator (Email: admin@cardio.org | Password: adminPassword123)
-INSERT INTO users (name, email, password, role)
-SELECT 'Clinic Administrator', 'admin@cardio.org', 'scrypt:32768:8:1$QREZthrf8zC64HjL$116b2e5d86468c6d611c391db540874a706976ce6b7e79e3b4427ef65ca3b10c93d8cfc4ad8b5ef318762b1ce16b48ec8c9c001939df086240922acf6021e810', 'admin'
-WHERE NOT EXISTS (SELECT id FROM users WHERE email = 'admin@cardio.org');
-
--- Seed Demo Patient (Email: samir@gmail.com | Password: Patient@123)
-INSERT INTO users (name, email, password, role)
-SELECT 'Samir', 'samir@gmail.com', 'scrypt:32768:8:1$TmNOFHhM6xUoIBaL$3a1ac930cd8127cb8808bf8302d295d2083710c46a8102a4d6646101e7c2abb0dfd61a08d9421be0402065faf342c90cd8f882a4676e69efd5fde8ae243a2496', 'patient'
-WHERE NOT EXISTS (SELECT id FROM users WHERE email = 'samir@gmail.com');
-
--- Seed Demo Doctor (Doctor ID: DOC-2026-01 | Email: dr.samir@cardio.org | Password: doctorPassword123)
-INSERT INTO doctors (doctor_id, name, email, password, specialization, clinic_hospital, phone)
-SELECT 'DOC-2026-01', 'Dr. Samir Sharma', 'dr.samir@cardio.org', 'scrypt:32768:8:1$eYNKuz2i7TSCD2av$3f332f7cddf6b8974e877200464b0eb791458b0bea621f6bad277bcd9f1e77fb109e5534ae31ca9656fb15c0a107a1e574cf8d07836fa4e2193bb07a29635574', 'Cardiologist', 'Cardio Care Clinical Center', '+977-9800000001'
-WHERE NOT EXISTS (SELECT id FROM doctors WHERE email = 'dr.samir@cardio.org' OR doctor_id = 'DOC-2026-01');
-
--- Seed Initial Doctor-Patient Assignment (Demo Doctor -> Demo Patient)
-INSERT INTO doctor_patient_assignments (doctor_id, patient_id, assigned_by)
-SELECT d.id, u.id, a.id
-FROM doctors d
-JOIN users u ON u.email = 'samir@gmail.com'
-LEFT JOIN users a ON a.email = 'admin@cardio.org'
-WHERE d.doctor_id = 'DOC-2026-01'
-  AND NOT EXISTS (
-      SELECT 1 FROM doctor_patient_assignments dpa
-      WHERE dpa.doctor_id = d.id AND dpa.patient_id = u.id
-  );

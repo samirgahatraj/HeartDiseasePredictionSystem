@@ -315,3 +315,21 @@ def test_no_password_hash_in_admin_or_doctor_responses(client, seeded_tokens):
         assert "password" not in u
     for d in body["doctors"]:
         assert "password" not in d
+
+
+def test_production_cors_and_security_headers(client, monkeypatch):
+    import config
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    with pytest.raises(RuntimeError):
+        config.get_cors_origins()
+
+    monkeypatch.setenv("CORS_ORIGINS", "*")
+    with pytest.raises(RuntimeError):
+        config.get_cors_origins()
+
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.headers.get("X-Content-Type-Options") == "nosniff"
+    assert res.headers.get("X-Frame-Options") == "DENY"

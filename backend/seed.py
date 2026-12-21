@@ -1,14 +1,25 @@
-"""Database seeding utility for demo admin, doctor, patient, and assignment."""
+"""Database seeding utility separating production admin bootstrap from dev demo accounts."""
 
+import argparse
 import os
 from werkzeug.security import generate_password_hash
-from config import BASE_DIR  # noqa: F401 - ensures .env is loaded
+from config import is_demo_seeding_enabled, is_production
 from database import ensure_schema_migrations, get_db_cursor
 from admin import seed_default_admin
 
 
-def seed_demo_data() -> None:
-    """Idempotently seed demo admin, patient, doctor, and assignment."""
+def seed_demo_data(force_demo: bool = False) -> None:
+    """Seed demo patient, doctor, and assignment ONLY in non-production environments."""
+    if is_production():
+        raise RuntimeError(
+            "Demo account seeding is strictly disabled when APP_ENV=production."
+        )
+    if not force_demo and not is_demo_seeding_enabled():
+        raise RuntimeError(
+            "Demo seeding is disabled by default. Set SEED_DEMO_ACCOUNTS=true "
+            "or pass --demo in a non-production environment."
+        )
+
     ensure_schema_migrations()
     seed_default_admin()
 
@@ -19,7 +30,6 @@ def seed_demo_data() -> None:
     doctor_pw = os.environ.get("SEED_DOCTOR_PASSWORD", "doctorPassword123").strip()
 
     with get_db_cursor(dictionary=True, commit=True) as cursor:
-        # 1. Demo Patient
         cursor.execute("SELECT id FROM users WHERE LOWER(email) = %s", (patient_email,))
         pat = cursor.fetchone()
         if not pat:
@@ -31,7 +41,6 @@ def seed_demo_data() -> None:
         else:
             patient_id = pat["id"]
 
-        # 2. Demo Doctor
         cursor.execute(
             "SELECT id FROM doctors WHERE LOWER(email) = %s OR LOWER(doctor_id) = %s",
             (doctor_email, doctor_code.lower()),
@@ -57,15 +66,12 @@ def seed_demo_data() -> None:
         else:
             doctor_id = doc["id"]
 
-        # 3. Demo Doctor-Patient Assignment
         cursor.execute(
             "SELECT id FROM doctor_patient_assignments WHERE doctor_id = %s AND patient_id = %s",
             (doctor_id, patient_id),
         )
         if not cursor.fetchone():
-            cursor.execute(
-                "SELECT id FROM users WHERE role = 'admin' LIMIT 1"
-            )
+            cursor.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
             admin_row = cursor.fetchone()
             cursor.execute(
                 """
@@ -76,6 +82,23 @@ def seed_demo_data() -> None:
             )
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Database bootstrap and optional demo seeder.")
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Also seed demo patient/doctor accounts (disabled in APP_ENV=production).",
+    )
+    args = parser.parse_args()
+
+    ensure_schema_migrations()
+    seed_default_admin()
+    if args.demo or is_demo_seeding_enabled():
+        seed_demo_data(force_demo=args.demo)
+        print("Schema migrated, admin checked, and demo accounts seeded (non-production).")
+    else:
+        print("Production schema migrated and environment-configured admin checked (demo accounts disabled).")
+
+
 if __name__ == "__main__":
-    seed_demo_data()
-    print("Database schema migrated and demo accounts seeded successfully.")
+    main()

@@ -28,14 +28,18 @@ def _is_valid_werkzeug_hash(pw_hash: str) -> bool:
 
 
 def seed_default_admin() -> None:
-    """Ensure a valid Clinic Admin account exists (repairing placeholder hashes if present)."""
-    admin_email = os.environ.get("SEED_ADMIN_EMAIL", "admin@cardio.org").strip().lower()
+    """Provision or repair the initial Clinic Admin purely from environment variables."""
+    admin_email = os.environ.get("SEED_ADMIN_EMAIL", "").strip().lower()
     admin_password = os.environ.get("SEED_ADMIN_PASSWORD", "").strip()
-    if not admin_password:
-        # Only skip automatic seeding if no seed password is configured;
-        # existing valid DB admins remain unaffected.
-        logger.info("SEED_ADMIN_PASSWORD not set; skipping automatic admin seed.")
+    if not admin_email or not admin_password:
+        logger.info("SEED_ADMIN_EMAIL or SEED_ADMIN_PASSWORD not set; skipping automatic admin seed.")
         return
+
+    if not validate_email(admin_email):
+        raise RuntimeError("SEED_ADMIN_EMAIL must be a valid email address.")
+    valid_pw, pw_err = validate_password(admin_password, min_length=8)
+    if not valid_pw:
+        raise RuntimeError(f"Invalid SEED_ADMIN_PASSWORD: {pw_err}")
 
     try:
         with get_db_cursor(dictionary=True, commit=True) as cursor:

@@ -16,6 +16,23 @@ load_dotenv(BASE_DIR / ".env", override=False)
 load_dotenv(BACKEND_DIR / ".env", override=False)
 
 
+def get_app_env() -> str:
+    """Return normalized application environment ('development', 'testing', 'production')."""
+    return os.environ.get("APP_ENV", "development").strip().lower() or "development"
+
+
+def is_production() -> bool:
+    """Return True when running in production mode."""
+    return get_app_env() == "production"
+
+
+def is_demo_seeding_enabled() -> bool:
+    """Demo accounts are disabled in production and opt-in otherwise."""
+    if is_production():
+        return False
+    return os.environ.get("SEED_DEMO_ACCOUNTS", "false").strip().lower() == "true"
+
+
 def get_required_env(name: str) -> str:
     """Return a non-empty environment variable or raise RuntimeError."""
     value = os.environ.get(name, "").strip()
@@ -45,6 +62,8 @@ def get_db_config() -> dict:
     database = get_required_env("DB_NAME")
     port_raw = os.environ.get("DB_PORT", "3306").strip()
     pool_size_raw = os.environ.get("DB_POOL_SIZE", "5").strip()
+    ssl_ca = os.environ.get("DB_SSL_CA", "").strip()
+    ssl_verify = os.environ.get("DB_SSL_VERIFY_IDENTITY", "false").strip().lower() == "true"
 
     try:
         port = int(port_raw)
@@ -56,18 +75,34 @@ def get_db_config() -> dict:
     except ValueError as exc:
         raise RuntimeError(f"Invalid DB_POOL_SIZE value: {pool_size_raw}") from exc
 
-    return {
+    cfg = {
         "host": host,
         "port": port,
         "user": user,
         "password": password,
         "database": database,
         "pool_size": pool_size,
+        "connection_timeout": 10,
     }
+    if ssl_ca:
+        cfg["ssl_ca"] = ssl_ca
+        cfg["ssl_verify_identity"] = ssl_verify
+    return cfg
 
 
 def get_cors_origins() -> list[str]:
-    """Return allowed CORS origins from environment."""
-    raw = os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
-    origins = [o.strip() for o in raw.split(",") if o.strip()]
-    return origins or ["http://localhost:5173"]
+    """Return allowed CORS origins from environment (strict in production)."""
+    raw = os.environ.get("CORS_ORIGINS", "").strip()
+    if not raw:
+        if is_production():
+            raise RuntimeError(
+                "CORS_ORIGINS must be explicitly set in production (e.g. https://app.example.com)."
+            )
+        raw = "http://localhost:5173,http://127.0.0.1:5173"
+
+    origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    if any(o == "*" for o in origins):
+        raise RuntimeError("Wildcard '*' is not allowed in CORS_ORIGINS.")
+    if not origins:
+        raise RuntimeError("CORS_ORIGINS must contain at least one valid origin.")
+    return origins
